@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Build the flashable GallaOS-Rewind image for the MiniLoong Pocket 1.
+#
+#   ./build.sh                 build output/images/gallaos-rewind-pocket1.img
+#   ./build.sh <make target>   run a Buildroot target (menuconfig, clean, ...)
+#
+# Environment:
+#   BUILDROOT_DIR  Buildroot tree to use (default: ./.buildroot, cloned if missing)
+#   BR2_DL_DIR     download cache (default: ./dl)
+set -euo pipefail
+
+BUILDROOT_VERSION=2026.08.3
+DEFCONFIG=gallaos_rewind_miniloong_defconfig
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+BUILDROOT_DIR=${BUILDROOT_DIR:-$ROOT/.buildroot}
+OUTPUT=$ROOT/output
+IMAGE=$OUTPUT/images/gallaos-rewind-pocket1.img
+export BR2_DL_DIR=${BR2_DL_DIR:-$ROOT/dl}
+
+die() { echo "build.sh: $*" >&2; exit 1; }
+
+[ "$(uname -sm)" = "Linux x86_64" ] || die "needs Linux x86-64"
+case $ROOT in *[[:space:]]*) die "Buildroot cannot build in a path with spaces: $ROOT" ;; esac
+
+missing=()
+for tool in which sed make gcc g++ bash patch gzip bzip2 perl tar cpio unzip rsync \
+	file bc find awk diff ld wget git sha256sum; do
+	command -v "$tool" >/dev/null || missing+=("$tool")
+done
+[ ${#missing[@]} -eq 0 ] || die "missing tools: ${missing[*]}"
+
+if [ ! -f "$BUILDROOT_DIR/Makefile" ]; then
+	git clone --depth 1 -b "$BUILDROOT_VERSION" \
+		https://github.com/buildroot/buildroot "$BUILDROOT_DIR"
+fi
+
+br() { make -C "$BUILDROOT_DIR" BR2_EXTERNAL="$ROOT" O="$OUTPUT" "$@"; }
+
+if [ $# -gt 0 ]; then
+	[ -f "$OUTPUT/.config" ] || br "$DEFCONFIG"
+	br "$@"
+	exit
+fi
+
+br "$DEFCONFIG"
+
+# Buildroot does not notice edits to files in this repository, so redo the
+# parts that come from here. Both are no-ops on a first build.
+if compgen -G "$OUTPUT/build/xenon-rewind-*" >/dev/null; then
+	br xenon-rewind-dirclean
+fi
+if compgen -G "$OUTPUT/build/aurknix-boot-*/.stamp_images_installed" >/dev/null; then
+	br aurknix-boot-reinstall
+fi
+
+br
+
+[ -f "$IMAGE" ] || die "build finished but $IMAGE is missing"
+gzip -9 -n -c "$IMAGE" > "$IMAGE.gz"
+(cd "$OUTPUT/images" && sha256sum "${IMAGE##*/}" "${IMAGE##*/}.gz" > "${IMAGE##*/}.sha256")
+
+echo
+echo "Flashable image: $IMAGE"
+echo "Compressed:      $IMAGE.gz"

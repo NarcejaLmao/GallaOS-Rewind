@@ -1,0 +1,589 @@
+/*
+ * xenon-ui.c - GallaOS-Rewind launcher for the MiniLoong Pocket 1.
+ *
+ * The plain Xenon shell (background, header, clock, battery, tiles, footer) with
+ * nothing behind it: the only things it does are restart and power off.
+ * Drawing code is taken from GallaOS-Xenon (MIT, see LICENSE).
+ */
+#define _GNU_SOURCE
+#include <SDL.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <linux/fb.h>
+#include <linux/input.h>
+#include <linux/kd.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "xenon-pixel.h"
+
+/* 320x240 logical canvas: exactly 3x on the Pocket 1's 960x720 (4:3) screen */
+#define LW 320
+#define LH 240
+#define MARGIN 8
+
+static SDL_Renderer *ren;
+static SDL_Surface *canvas;
+static SDL_Texture *tex_font, *tex_bg, *tex_icon[ICON_COUNT];
+typedef struct { Uint8 r, g, b; } Col;
+
+/* Xenon's default "Crimson" palette */
+static const Col K_BLACK = { 8, 0, 3 }, K_WHITE = { 255, 244, 244 }, K_DIM = { 216, 168, 172 },
+	K_RED = { 232, 40, 52 }, K_REDL = { 255, 112, 120 }, K_REDM = { 150, 18, 32 },
+	K_PANEL = { 44, 6, 14 },
+	K_SHADE = { 24, 0, 6 };
+static Col tint(Col c) { return c; }
+
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static int read_file(const char *path, char *buf, size_t n)
+{
+	FILE *f = fopen(path, "r");
+	size_t got;
+	if (!f) return -1;
+	got = fread(buf, 1, n - 1, f);
+	buf[got] = 0;
+	fclose(f);
+	return got ? 0 : -1;
+}
+
+/* ------------------------------------------------------- render helpers */
+
+static void rect_a(int x, int y, int w, int h, Col c, int a)
+{
+	SDL_Rect r = { x, y, w, h };
+	if (w <= 0 || h <= 0) return;
+	SDL_SetRenderDrawColor(ren, c.r, c.g, c.b, (Uint8)a);
+	SDL_RenderFillRect(ren, &r);
+}
+
+static void rect(int x, int y, int w, int h, Col c) { rect_a(x, y, w, h, c, 255); }
+
+static void pbox(int x, int y, int w, int h, Col fill, Col border)
+{
+	rect(x + 1, y, w - 2, h, border);
+	rect(x, y + 1, w, h - 2, border);
+	rect(x + 1, y + 1, w - 2, h - 2, fill);
+}
+
+static void pshadow(int x, int y, int w, int h, int a)
+{
+	rect_a(x + 2, y + 2, w, h, K_BLACK, a);
+}
+
+enum { T_L = 0, T_C = 1, T_R = 2, T_BOLD = 4, T_FLAT = 8 };
+static void bake_font(void)
+{
+	const int cols = 16, cw = 8, ch = 10;
+	int rows = (PXF_NGLYPH + cols - 1) / cols;
+	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, cols * cw, rows * ch, 32, SDL_PIXELFORMAT_RGBA32);
+	if (!s) return;
+	SDL_FillRect(s, NULL, 0);
+	for (int g = 0; g < PXF_NGLYPH; g++)
+		for (int y = 0; y < PXF_H; y++)
+			for (int x = 0; x < PXF_W; x++)
+				if (px_font[g][y] & (0x10 >> x)) {
+					Uint8 *p = (Uint8 *)s->pixels + ((g / cols) * ch + y) * s->pitch +
+						   ((g % cols) * cw + x) * 4;
+					p[0] = p[1] = p[2] = p[3] = 255;
+				}
+	tex_font = SDL_CreateTextureFromSurface(ren, s);
+	SDL_FreeSurface(s);
+	if (tex_font) SDL_SetTextureBlendMode(tex_font, SDL_BLENDMODE_BLEND);
+}
+
+static int utf8_next(const char **pp)
+{
+	const unsigned char *p = (const unsigned char *)*pp;
+	int c = *p, n, cp;
+	if (c < 0x80) { *pp += 1; return c; }
+	if ((c & 0xE0) == 0xC0) { n = 1; cp = c & 0x1F; }
+	else if ((c & 0xF0) == 0xE0) { n = 2; cp = c & 0x0F; }
+	else if ((c & 0xF8) == 0xF0) { n = 3; cp = c & 0x07; }
+	else { *pp += 1; return '?'; }
+	for (int i = 1; i <= n; i++) {
+		if ((p[i] & 0xC0) != 0x80) { *pp += i; return '?'; }
+		cp = (cp << 6) | (p[i] & 0x3F);
+	}
+	*pp += n + 1;
+	return cp;
+}
+
+static int glyph_of(int cp)
+{
+	static const char fold[] =
+		"AAAAAAACEEEEIIII" "DNOOOOOxOUUUUYTs"
+		"aaaaaaaceeeeiiii" "dnooooo/ouuuuyty";
+	if (cp >= 0xC0 && cp <= 0xFF) cp = fold[cp - 0xC0];
+	if (cp >= 32 && cp < 127) return cp - 32;
+	if (cp == 0x2605) return GLYPH_STAR;
+	return '?' - 32;
+}
+
+static int text_len(const char *s)
+{
+	int n = 0;
+	while (*s) { utf8_next(&s); n++; }
+	return n;
+}
+
+static int text_w(const char *s, int sc, int fl)
+{
+	int n = text_len(s);
+	if (!n) return 0;
+	/* bold smears each glyph 1px right, so it also gets 1px more spacing */
+	return n * (PXF_ADV + ((fl & T_BOLD) ? 1 : 0)) * sc - sc;
+}
+
+static void draw_glyph(int g, int x, int y, int sc, Col c, int a)
+{
+	const int cols = 16, cw = 8, ch = 10;
+	SDL_Rect src = { (g % cols) * cw, (g / cols) * ch, PXF_W, PXF_H };
+	SDL_Rect dst = { x, y, PXF_W * sc, PXF_H * sc };
+	if (!tex_font) return;
+	SDL_SetTextureColorMod(tex_font, c.r, c.g, c.b);
+	SDL_SetTextureAlphaMod(tex_font, (Uint8)a);
+	SDL_RenderCopy(ren, tex_font, &src, &dst);
+}
+
+static void run(const char *s, int sc, Col c, int x, int y, int bold, int a)
+{
+	for (; *s;) {
+		int g = glyph_of(utf8_next(&s));
+		draw_glyph(g, x, y, sc, c, a);
+		if (bold && !PXF_NOSMEAR(g)) draw_glyph(g, x + sc, y, sc, c, a);
+		x += (PXF_ADV + (bold ? 1 : 0)) * sc;
+	}
+}
+
+static void text(const char *s, int sc, Col c, int x, int y, int fl, int a)
+{
+	int w;
+	if (!s || !*s) return;
+	w = text_w(s, sc, fl);
+	if (fl & T_R) x -= w;
+	else if (fl & T_C) x -= w / 2;
+	if (!(fl & T_FLAT)) run(s, sc, K_SHADE, x + sc, y + sc, fl & T_BOLD, a * 7 / 10);
+	run(s, sc, c, x, y, fl & T_BOLD, a);
+}
+
+static void bake_icons(void)
+{
+	const Col tone[4] = { { 0, 0, 0 }, tint((Col){ 255, 244, 244 }), tint((Col){ 255, 168, 176 }), tint((Col){ 110, 8, 18 }) };
+	for (int i = 0; i < ICON_COUNT; i++) {
+		SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 16, 16, 32, SDL_PIXELFORMAT_RGBA32);
+		if (!s) continue;
+		SDL_FillRect(s, NULL, 0);
+		for (int y = 0; y < 16; y++)
+			for (int x = 0; x < 16; x++) {
+				int v = (px_icon[i][y] >> (30 - 2 * x)) & 3;
+				Uint8 *p = (Uint8 *)s->pixels + y * s->pitch + x * 4;
+				if (!v) continue;
+				p[0] = tone[v].r; p[1] = tone[v].g; p[2] = tone[v].b; p[3] = 255;
+			}
+		tex_icon[i] = SDL_CreateTextureFromSurface(ren, s);
+		SDL_FreeSurface(s);
+		if (tex_icon[i]) SDL_SetTextureBlendMode(tex_icon[i], SDL_BLENDMODE_BLEND);
+	}
+}
+
+static void draw_icon(int id, int x, int y, int sc, int dim)
+{
+	SDL_Rect d = { x, y, 16 * sc, 16 * sc };
+	if (!tex_icon[id]) return;
+	Col m = dim ? tint((Col){ 200, 170, 175 }) : (Col){ 255, 255, 255 };
+	SDL_SetTextureColorMod(tex_icon[id], m.r, m.g, m.b);
+	SDL_RenderCopy(ren, tex_icon[id], NULL, &d);
+}
+
+static void bake_bg(void)
+{
+	static const Col ramp[6] = {
+		{ 6, 0, 2 }, { 24, 2, 7 }, { 46, 4, 12 }, { 76, 8, 18 }, { 112, 12, 26 }, { 150, 18, 34 },
+	};
+	static const int bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, LW, LH, 32, SDL_PIXELFORMAT_RGBA32);
+	if (!s) return;
+	for (int y = 0; y < LH; y++)
+		for (int x = 0; x < LW; x++) {
+			float f = 1.f - (x * 0.85f + y) / (LW * 0.85f + LH) * 1.55f;   /* 1 top-left .. 0 */
+			float v = clampf(f, 0.f, 1.f) * 5.f;
+			int lv = (int)v;
+			if (lv < 5 && (v - lv) * 16.f > bayer[y & 3][x & 3] + 0.5f) lv++;
+			Col c = tint(ramp[lv]);
+			Uint8 *p = (Uint8 *)s->pixels + y * s->pitch + x * 4;
+			p[0] = c.r; p[1] = c.g; p[2] = c.b; p[3] = 255;
+		}
+	tex_bg = SDL_CreateTextureFromSurface(ren, s);
+	SDL_FreeSurface(s);
+}
+
+#define NEMBER 22
+static struct { float x, y, vy, ph; int sz; } ember[NEMBER];
+
+static void init_embers(void)
+{
+	for (int i = 0; i < NEMBER; i++) {
+		ember[i].x = (float)(rand() % LW);
+		ember[i].y = (float)(rand() % LH);
+		ember[i].vy = 4.f + (float)(rand() % 100) / 100.f * 9.f;
+		ember[i].ph = (float)(rand() % 628) / 100.f;
+		ember[i].sz = 1 + (rand() % 5 == 0);
+	}
+}
+
+static void draw_background(float dt, float t)
+{
+	if (tex_bg) SDL_RenderCopy(ren, tex_bg, NULL, NULL);
+	for (int i = 0; i < NEMBER; i++) {
+		ember[i].y -= ember[i].vy * dt;
+		if (ember[i].y < -3.f) { ember[i].y = LH + 2.f; ember[i].x = (float)(rand() % LW); }
+		int x = (int)(ember[i].x + 3.f * sinf(t * 0.7f + ember[i].ph));
+		rect_a(x, (int)ember[i].y, ember[i].sz, ember[i].sz, i & 1 ? K_REDL : K_RED,
+		       ember[i].sz > 1 ? 110 : 80);
+	}
+}
+
+static int batt_pct = -1, batt_chg;
+static Uint32 batt_next;
+
+static void update_battery(Uint32 now)
+{
+	if (now < batt_next) return;
+	batt_next = now + 5000;
+	DIR *d = opendir("/sys/class/power_supply");
+	struct dirent *e;
+	batt_pct = -1; batt_chg = 0;
+	if (!d) return;
+	while ((e = readdir(d))) {
+		char p[PATH_MAX], v[64];
+		if (e->d_name[0] == '.') continue;
+		snprintf(p, sizeof(p), "/sys/class/power_supply/%s/type", e->d_name);
+		if (read_file(p, v, sizeof(v)) || strncmp(v, "Battery", 7)) continue;
+		snprintf(p, sizeof(p), "/sys/class/power_supply/%s/capacity", e->d_name);
+		if (!read_file(p, v, sizeof(v))) batt_pct = atoi(v);
+		snprintf(p, sizeof(p), "/sys/class/power_supply/%s/status", e->d_name);
+		if (!read_file(p, v, sizeof(v))) batt_chg = !strncmp(v, "Charging", 8);
+		break;
+	}
+	closedir(d);
+}
+
+static void draw_battery(int xr, int y)
+{
+	char s[16];
+	int bw = 15, bh = 7, bx = xr - bw - 1;
+	if (batt_pct < 0) return;
+	Col fill = batt_pct <= 15 && !batt_chg ? K_REDL : K_WHITE;
+	rect(bx, y, bw, 1, K_WHITE);
+	rect(bx, y + bh - 1, bw, 1, K_WHITE);
+	rect(bx, y, 1, bh, K_WHITE);
+	rect(bx + bw - 1, y, 1, bh, K_WHITE);
+	rect(bx + bw, y + 2, 1, 3, K_WHITE);
+	rect(bx + 2, y + 2, clampi((bw - 4) * batt_pct / 100, 1, bw - 4), bh - 4, fill);
+	if (batt_chg) { rect(bx + 6, y + 1, 1, 2, K_RED); rect(bx + 5, y + 3, 3, 1, K_RED); rect(bx + 7, y + 4, 1, 2, K_RED); }
+	snprintf(s, sizeof(s), "%d%%", batt_pct);
+	text(s, 1, K_WHITE, bx - 4, y, T_R, 255);
+}
+
+static void draw_header(void)
+{
+	char tm[32];
+	time_t now = time(NULL);
+	struct tm lt;
+	localtime_r(&now, &lt);
+	strftime(tm, sizeof(tm), "%I:%M %p", &lt);
+	text(tm, 1, K_WHITE, MARGIN, 6, T_L, 255);
+	text("GallaOS", 2, K_WHITE, LW / 2, 3, T_C | T_BOLD, 255);
+	draw_battery(LW - MARGIN, 6);
+	rect(0, 19, LW, 1, K_REDM);
+	rect(0, 20, LW, 1, K_BLACK);
+}
+
+typedef struct { const char *glyph, *label; } Hint;
+#define FOOT_Y (LH - MARGIN - 11)
+
+static void button_cap(int x, int y, const char *g)
+{
+	rect(x + 1, y, 9, 11, K_WHITE);
+	rect(x, y + 1, 11, 9, K_WHITE);
+	rect(x + 1, y + 9, 9, 2, K_DIM);          /* bottom lip */
+	text(g, 1, K_REDM, x + 3, y + 2, T_FLAT, 255);
+}
+
+static void draw_hints(const Hint *h, int n, int x, int y)
+{
+	for (int i = 0; i < n; i++) {
+		button_cap(x, y, h[i].glyph);
+		x += 15;
+		text(h[i].label, 1, K_WHITE, x, y + 2, T_L, 255);
+		x += text_w(h[i].label, 1, 0) + 10;
+	}
+}
+
+static void draw_footer(const Hint *h, int n)
+{
+	rect_a(0, FOOT_Y - 6, LW, LH - FOOT_Y + 6, K_BLACK, 90);
+	rect(0, FOOT_Y - 6, LW, 1, K_REDM);
+	draw_hints(h, n, MARGIN, FOOT_Y);
+}
+
+/* ------------------------------------------------------------ main menu */
+
+enum { E_RESTART, E_POWEROFF, NENTRY };
+static const char *const MAIN_LABEL[NENTRY] = { "Restart", "Power Off" };
+static const char *const MAIN_DESC[NENTRY] = { "Restart the device", "Power the device off" };
+static const int MAIN_ICON[NENTRY] = { ICON_REBOOT, ICON_POWER };
+
+static int sel, confirm = -1;                  /* confirm: entry awaiting a yes/no, or -1 */
+static float main_zoom[NENTRY];
+
+#define TILE    50
+#define TGAP    8
+#define GRID_W  (NENTRY * TILE + (NENTRY - 1) * TGAP)
+#define GRID_X  ((LW - GRID_W) / 2)
+#define GRID_Y  64
+#define LABEL_W 224
+
+static void draw_main(float dt, Uint32 now)
+{
+	int bob = (now / 380) & 1;
+	for (int pass = 0; pass < 2; pass++)           /* unfocused first, focused on top */
+		for (int i = 0; i < NENTRY; i++) {
+			if ((i == sel) != pass) continue;
+			float target = i == sel ? 1.f : 0.f;
+			main_zoom[i] += (target - main_zoom[i]) * (1.f - expf(-dt * 16.f));
+			int lift = (int)(main_zoom[i] * 3.f + 0.5f);
+			int x = GRID_X + i * (TILE + TGAP), y = GRID_Y - lift;
+			if (i == sel) {
+				pshadow(x, y, TILE, TILE, 150);
+				pbox(x, y, TILE, TILE, K_RED, K_WHITE);
+				rect(x + 3, y + 2, TILE - 6, 1, K_REDL);               /* top gloss */
+				draw_icon(MAIN_ICON[i], x + 9, y + 9 - bob, 2, 0);
+			} else {
+				pshadow(x, y, TILE, TILE, 90);
+				pbox(x, y, TILE, TILE, K_PANEL, K_REDM);
+				draw_icon(MAIN_ICON[i], x + 9, y + 9, 2, 1);
+			}
+		}
+
+	int bx = (LW - LABEL_W) / 2, by = GRID_Y + TILE + 24;
+	pshadow(bx, by, LABEL_W, 24, 120);
+	pbox(bx, by, LABEL_W, 24, K_REDM, K_REDL);
+	text(MAIN_LABEL[sel], 2, K_WHITE, LW / 2, by + 5, T_C | T_BOLD, 255);
+	draw_glyph(GLYPH_LEFT, bx + 6 - bob, by + 8, 1, K_REDL, 255);
+	draw_glyph(GLYPH_RIGHT, bx + LABEL_W - 11 + bob, by + 8, 1, K_REDL, 255);
+	text(MAIN_DESC[sel], 1, K_DIM, LW / 2, by + 24 + 10, T_C, 255);
+}
+
+static void draw_confirm(void)
+{
+	static const Hint h[] = { { "A", "Yes" }, { "B", "No" } };
+	char q[32];
+	rect_a(0, 0, LW, LH, K_BLACK, 170);
+	pshadow(60, 80, 200, 70, 150);
+	pbox(60, 80, 200, 70, K_PANEL, K_REDL);
+	snprintf(q, sizeof(q), "%s?", MAIN_LABEL[confirm]);
+	text(q, 2, K_WHITE, LW / 2, 93, T_C | T_BOLD, 255);
+	draw_hints(h, 2, LW / 2 - 35, 125);
+}
+
+static void draw_frame(float dt, float t, Uint32 now)
+{
+	static const Hint h[] = { { "A", "Select" } };
+	draw_background(dt, t);
+	draw_header();
+	draw_main(dt, now);
+	draw_footer(h, 1);
+	if (confirm >= 0) draw_confirm();
+}
+
+/* ---------------------------------------------------------- framebuffer */
+
+/* The Pocket 1 panel is a 720x960 portrait panel mounted sideways, and /dev/fb0
+ * is not rotated for us, so the canvas is scaled and turned here. */
+enum { ROT_0, ROT_CW, ROT_180, ROT_CCW };      /* same numbering as fbcon's rotate */
+
+static int fb_fd = -1, fb_w, fb_h, fb_stride, rot;
+static Uint8 *fb_map;
+static size_t fb_len;
+static Uint32 *fb_shadow;                      /* one whole screen, built in cached RAM */
+
+static void blit_scaled(const Uint32 *src, int src_pitch, Uint32 *dst, int w, int h, int stride_px, int r)
+{
+	int uw = (r & 1) ? h : w, uh = (r & 1) ? w : h;      /* size as the user sees it */
+	int sc = uw / LW < uh / LH ? uw / LW : uh / LH;
+	if (sc < 1) return;
+	int ox = (uw - LW * sc) / 2, oy = (uh - LH * sc) / 2;
+	for (int y = 0; y < LH * sc; y++) {
+		const Uint32 *s = src + (y / sc) * src_pitch;
+		for (int x = 0; x < LW * sc; x++) {
+			int ux = ox + x, uy = oy + y, px, py;
+			switch (r) {
+			case ROT_CW:  px = w - 1 - uy; py = ux;         break;
+			case ROT_180: px = w - 1 - ux; py = h - 1 - uy; break;
+			case ROT_CCW: px = uy;         py = h - 1 - ux; break;
+			default:      px = ux;         py = uy;         break;
+			}
+			dst[py * stride_px + px] = s[x / sc];
+		}
+	}
+}
+
+static int fb_open(void)
+{
+	struct fb_var_screeninfo v;
+	struct fb_fix_screeninfo f;
+	char b[2048], *p;
+	fb_fd = open("/dev/fb0", O_RDWR);
+	if (fb_fd < 0 || ioctl(fb_fd, FBIOGET_VSCREENINFO, &v) || ioctl(fb_fd, FBIOGET_FSCREENINFO, &f) ||
+	    v.bits_per_pixel != 32)
+		goto fail;
+	fb_w = v.xres; fb_h = v.yres; fb_stride = f.line_length;
+	fb_len = (size_t)fb_stride * fb_h;
+	fb_map = mmap(NULL, fb_len, PROT_READ | PROT_WRITE, MAP_SHARED, fb_fd, 0);
+	if (fb_map == MAP_FAILED) { fb_map = NULL; goto fail; }
+	fb_shadow = calloc(1, fb_len);
+	if (!fb_shadow) goto fail;
+	/* follow the console's idea of "up"; galla.rotate=0..3 on the kernel command line overrides it */
+	rot = fb_h > fb_w ? ROT_CCW : ROT_0;
+	if (!read_file("/sys/class/graphics/fbcon/rotate", b, sizeof(b))) rot = atoi(b) & 3;
+	if (!read_file("/proc/cmdline", b, sizeof(b)) && (p = strstr(b, "galla.rotate="))) rot = atoi(p + 13) & 3;
+	return 0;
+fail:
+	if (fb_fd >= 0) close(fb_fd);
+	fb_fd = -1;
+	return -1;
+}
+
+static void present(void)
+{
+	SDL_RenderFlush(ren);
+	blit_scaled(canvas->pixels, canvas->pitch / 4, fb_shadow, fb_w, fb_h, fb_stride / 4, rot);
+	memcpy(fb_map, fb_shadow, fb_len);
+}
+
+/* ---------------------------------------------------------------- input */
+
+enum { A_NONE, A_LEFT, A_RIGHT, A_OK, A_BACK, A_POWER };
+
+#define MAXIN 16
+static int in_fd[MAXIN], stick_dir[MAXIN];
+
+static void scan_input(void)
+{
+	for (int i = 0; i < MAXIN; i++) {
+		char p[32];
+		if (in_fd[i] >= 0) continue;
+		snprintf(p, sizeof(p), "/dev/input/event%d", i);
+		in_fd[i] = open(p, O_RDONLY | O_NONBLOCK);
+	}
+}
+
+static int code_to_action(int code)
+{
+	switch (code) {
+	case BTN_DPAD_LEFT:  case KEY_LEFT:  return A_LEFT;
+	case BTN_DPAD_RIGHT: case KEY_RIGHT: return A_RIGHT;
+	case BTN_EAST:  case BTN_START: case KEY_ENTER: return A_OK;      /* A */
+	case BTN_SOUTH: case KEY_ESC:   return A_BACK;                    /* B */
+	case KEY_POWER: return A_POWER;
+	default: return A_NONE;
+	}
+}
+
+static int poll_input(void)
+{
+	struct input_event ev;
+	for (int i = 0; i < MAXIN; i++) {
+		if (in_fd[i] < 0) continue;
+		ssize_t n;
+		while ((n = read(in_fd[i], &ev, sizeof(ev))) == (ssize_t)sizeof(ev)) {
+			if (ev.type == EV_KEY && ev.value == 1) {
+				int a = code_to_action(ev.code);
+				if (a) return a;
+			} else if (ev.type == EV_ABS && ev.code == ABS_X) {          /* analog stick */
+				struct input_absinfo ai;
+				if (ioctl(in_fd[i], EVIOCGABS(ABS_X), &ai) || ai.maximum <= ai.minimum) continue;
+				int mid = (ai.maximum + ai.minimum) / 2, th = (ai.maximum - ai.minimum) / 4;
+				int d = ev.value < mid - th ? -1 : ev.value > mid + th ? 1 : 0;
+				if (d == stick_dir[i]) continue;
+				stick_dir[i] = d;
+				if (d) return d < 0 ? A_LEFT : A_RIGHT;
+			}
+		}
+		if (n < 0 && errno == ENODEV) { close(in_fd[i]); in_fd[i] = -1; }
+	}
+	return A_NONE;
+}
+
+/* returns 1 when the confirmed power action should run */
+static int handle(int a)
+{
+	if (confirm >= 0) {
+		if (a == A_OK) return 1;
+		if (a == A_BACK || a == A_POWER) confirm = -1;
+		return 0;
+	}
+	if (a == A_LEFT)  sel = (sel + NENTRY - 1) % NENTRY;
+	if (a == A_RIGHT) sel = (sel + 1) % NENTRY;
+	if (a == A_OK)    confirm = sel;
+	if (a == A_POWER) confirm = sel = E_POWEROFF;
+	return 0;
+}
+
+/* ----------------------------------------------------------------- main */
+
+static int ui_init(void)
+{
+	if (SDL_Init(SDL_INIT_TIMER)) return -1;
+	canvas = SDL_CreateRGBSurfaceWithFormat(0, LW, LH, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!canvas || !(ren = SDL_CreateSoftwareRenderer(canvas))) return -1;
+	SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+	bake_font();
+	bake_icons();
+	bake_bg();
+	init_embers();
+	return 0;
+}
+
+int main(void)
+{
+	int tty = open("/dev/tty1", O_RDWR);
+	for (int i = 0; i < MAXIN; i++) in_fd[i] = -1;
+	for (int i = 0; fb_open(); i++) {                     /* the display may still be probing */
+		if (i == 100) { fputs("xenon-ui: no usable /dev/fb0\n", stderr); return 1; }
+		usleep(100000);
+	}
+	if (ui_init()) { fprintf(stderr, "xenon-ui: %s\n", SDL_GetError()); return 1; }
+	if (tty >= 0) ioctl(tty, KDSETMODE, KD_GRAPHICS);     /* keep console text off our screen */
+
+	Uint32 last = SDL_GetTicks(), rescan = 0;
+	for (;;) {
+		Uint32 now = SDL_GetTicks();
+		int a;
+		if (now >= rescan) { scan_input(); rescan = now + 2000; }
+		while ((a = poll_input()))
+			if (handle(a)) {
+				const char *cmd = confirm == E_RESTART ? "/sbin/reboot" : "/sbin/poweroff";
+				rect(0, 0, LW, LH, K_BLACK);
+				present();
+				execl(cmd, cmd, (char *)NULL);
+				confirm = -1;                                 /* only reached if exec failed */
+			}
+		update_battery(now);
+		draw_frame((now - last) / 1000.f, now / 1000.f, now);
+		last = now;
+		present();
+		SDL_Delay(33);
+	}
+}

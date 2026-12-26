@@ -1,0 +1,61 @@
+name: Build image
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc build-essential cpio file libsdl2-dev rsync unzip wget
+
+      - name: Test launcher
+        run: sh tests/run.sh
+
+      # Saves fetching the 1.7 GB AURKNIX release on every run.
+      - name: Restore downloads
+        id: dl
+        uses: actions/cache/restore@v6
+        with:
+          path: dl
+          key: dl-${{ hashFiles('build.sh', 'configs/*', 'package/**/*.mk', 'package/**/*.hash') }}
+          restore-keys: dl-
+
+      - name: Build
+        run: ./build.sh
+
+      # Also runs after a failed build, so the retry need not download again.
+      - name: Save downloads
+        if: always() && steps.dl.outputs.cache-hit != 'true' && hashFiles('dl/**') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: dl
+          key: ${{ steps.dl.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gallaos-rewind-pocket1
+          path: |
+            output/images/gallaos-rewind-pocket1.img.gz
+            output/images/gallaos-rewind-pocket1.img.sha256
+          compression-level: 0
+          if-no-files-found: error

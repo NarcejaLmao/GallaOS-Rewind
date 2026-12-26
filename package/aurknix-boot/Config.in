@@ -1,0 +1,10 @@
+config BR2_PACKAGE_AURKNIX_BOOT
+	bool "aurknix-boot"
+	depends on BR2_aarch64
+	help
+	  Takes only what the MiniLoong Pocket 1 needs to boot from the
+	  official AURKNIX RK3566 "Specific" image: bootloader, kernel,
+	  device tree and the gamepad kernel module.
+
+	  Downloads about 1.7 GB once and needs about 4 GB of free space
+	  while extracting.

@@ -1,0 +1,6 @@
+::sysinit:/bin/mount -t proc proc /proc
+::sysinit:/bin/mount -t sysfs sysfs /sys
+::sysinit:/bin/mount -t tmpfs tmpfs /tmp
+::sysinit:/sbin/insmod /lib/modules/rocknix-joypad.ko
+::respawn:/usr/bin/xenon-ui
+::shutdown:/bin/umount -a -r
