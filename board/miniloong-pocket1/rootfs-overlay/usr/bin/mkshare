@@ -3,18 +3,21 @@
 #   p2  DATA   ext4, 1 GiB, mounted on /userdata (saves, states, settings)
 #   p3  SHARE  exFAT, the rest of the card, mounted on /mnt/share (games, BIOS)
 # Never formats a partition that holds a filesystem, so both survive reflashing.
+# If leftovers on a used card block the setup, a file named format-userdata.txt on
+# the boot partition ERASES them. A good ext4 DATA or exFAT SHARE is not touched.
 #
 # A card set up by an earlier build has SHARE where DATA goes. It is kept as it is
-# (p2, with /userdata on it) unless the boot partition has a file named
-# format-userdata.txt, which ERASES that SHARE and makes the new layout.
+# (p2, with /userdata on it) unless format-userdata.txt is there, which ERASES that
+# SHARE and makes the new layout.
 SYS=${SYS:-/sys/class/block}
 DEV=${DEV:-/dev}
 MNT=${MNT:-/mnt/share}
 USERDATA=${USERDATA:-/userdata}
 TMPB=${TMPB:-/tmp/mkshare-boot}
+LOG=${LOG:-/tmp/mkshare.log}
 DATA_SECTORS=2097152
 
-say() { echo "mkshare: $*"; echo "mkshare: $*" >/dev/console 2>/dev/null; }
+say() { echo "mkshare: $*"; echo "mkshare: $*" >>"$LOG"; echo "mkshare: $*" >/dev/console 2>/dev/null; }
 die() { say "$*"; exit 1; }
 
 # Our card is the one whose disk ID matches genimage.cfg. This keeps the internal
@@ -40,6 +43,23 @@ fstype() { blkid -p -s TYPE -o value "$@" 2>/dev/null; }
 # blkid returns 2 only when it finds nothing.
 blank() { blkid -p "$1" >/dev/null 2>&1; [ $? -eq 2 ]; }
 
+# format <device> <type> <label> <mkfs command...>
+# Formats a blank partition, or on request one that does not hold the right type.
+format() {
+	dev=$1 type=$2 label=$3
+	shift 3
+	if ! blank "$dev"; then
+		found=$(fstype "$dev")
+		[ "$found" = "$type" ] && return 0
+		say "$label holds '${found:-unknown data}', not $type"
+		[ "$erase" = 1 ] || return 0
+		wipefs -a "$dev" >/dev/null || die "could not clear $label"
+	fi
+	say "formatting $label"
+	"$@" "$dev" >/dev/null || die "format of $label failed"
+	sync
+}
+
 # add_part <number> <sfdisk line>. The start is always explicit: left to choose,
 # sfdisk could pick the gap that holds the bootloader.
 add_part() {
@@ -63,24 +83,25 @@ if ! exists 3; then
 	else
 		found=$(fstype -O $(($(end_of 1) * 512)) "$card")
 	fi
-	[ -n "$found" ] && [ "$found" != ext4 ] && old=1
+	say "after the boot partition: '${found:-nothing recognised}'"
+	[ "$found" = exfat ] && old=1
 fi
 
-# Did the user ask for it to be erased?
+# Did the user ask for an erase?
 erase=0
-if [ "$old" = 1 ]; then
-	mkdir -p "$TMPB"
-	if mount -t vfat "${card}p1" "$TMPB" 2>/dev/null; then
-		ls "$TMPB"/format-userdata* >/dev/null 2>&1 && erase=1
-		umount "$TMPB"
+mkdir -p "$TMPB"
+if mount -t vfat "${card}p1" "$TMPB" 2>/dev/null; then
+	ls "$TMPB"/format-userdata* >/dev/null 2>&1 && erase=1
+	umount "$TMPB"
+fi
+old_erased=0
+if [ "$erase" = 1 ] && [ "$old" = 1 ]; then
+	say "format-userdata found: erasing the old SHARE"
+	if exists 2; then
+		sfdisk --delete "$card" 2 >/dev/null || die "could not remove the old SHARE"
 	fi
-	if [ "$erase" = 1 ]; then
-		say "format-userdata found: erasing the old SHARE"
-		if exists 2; then
-			sfdisk --delete "$card" 2 >/dev/null || die "could not remove the old SHARE"
-		fi
-		old=0
-	fi
+	old=0
+	old_erased=1
 fi
 
 if [ "$old" = 1 ]; then
@@ -90,23 +111,16 @@ if [ "$old" = 1 ]; then
 else
 	exists 2 || add_part 2 "start=$(end_of 1), size=$DATA_SECTORS, type=83"
 	data=${card}p2
-	if [ "$erase" = 1 ]; then
-		dd if=/dev/zero of="$data" bs=1M count=4 2>/dev/null || die "could not clear $data"
+	# The old SHARE started here and may have been exFAT, so clear it first.
+	if [ "$old_erased" = 1 ]; then
+		wipefs -a "$data" >/dev/null || die "could not clear DATA"
 	fi
-	if blank "$data"; then
-		say "formatting DATA"
-		mkfs.ext4 -q -F -L DATA "$data" || die "format of DATA failed"
-		sync
-	fi
+	format "$data" ext4 DATA mkfs.ext4 -q -F -L DATA
 	exists 3 || add_part 3 "start=$(end_of 2), type=7"
 	share=${card}p3
 fi
 
-if blank "$share"; then
-	say "formatting SHARE"
-	mkfs.exfat -L SHARE "$share" >/dev/null || die "format of SHARE failed"
-	sync
-fi
+format "$share" exfat SHARE mkfs.exfat -L SHARE
 
 # The request has been carried out; do not leave it on the card.
 if [ "$erase" = 1 ] && mount -t vfat "${card}p1" "$TMPB" 2>/dev/null; then
@@ -120,7 +134,8 @@ if [ "$old" = 0 ]; then
 	e2fsck -p "$data" >/dev/null 2>&1          # repair after a hard power-off
 	mount -t ext4 -o noatime "$data" "$USERDATA" && have_data=1 || say "could not mount DATA"
 fi
-mount "$share" "$MNT" || die "could not mount SHARE"
+mount "$share" "$MNT" ||
+	die "could not mount SHARE; to erase it, put format-userdata.txt on the boot partition"
 # Without DATA, keep saves on SHARE rather than in RAM.
 [ "$have_data" = 1 ] || mount -o bind "$MNT" "$USERDATA"
 mkdir -p "$MNT/Roms/NES" "$MNT/BIOS" "$USERDATA/Saves/NES" "$USERDATA/States/NES"

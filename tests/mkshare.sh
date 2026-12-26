@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")"
 script=$PWD/../board/miniloong-pocket1/rootfs-overlay/usr/bin/mkshare
 T=$(mktemp -d)
-export T SYS="$T/sys" DEV="$T/dev" MNT="$T/mnt" USERDATA="$T/userdata" TMPB="$T/boot"
+export T SYS="$T/sys" DEV="$T/dev" MNT="$T/mnt" USERDATA="$T/userdata" TMPB="$T/boot" LOG="$T/mkshare.log"
 mkdir "$T/bin"
 stub() { { echo '#!/bin/sh'; cat; } > "$T/bin/$1"; chmod +x "$T/bin/$1"; }
 stub sfdisk <<'X'
@@ -42,8 +42,9 @@ X
 stub umount <<'X'
 rm -f "$TMPB"/*
 X
-stub dd <<'X'
-for a; do case $a in of=*) rm -f "$T/fs.$(cat "$SYS/${a##*/}/start")" ;; esac; done
+stub wipefs <<'X'
+for a; do last=$a; done
+rm -f "$T/fs.$(cat "$SYS/${last##*/}/start")"
 X
 for c in splash sync e2fsck sleep; do echo : | stub $c; done
 
@@ -74,4 +75,13 @@ run; formatted ""
 touch "$T/marker"; run; formatted "ext4 exfat "
 [ -e "$SYS/mmcblk0p3" ]; [ "$(cat "$T/fs.$data")" = ext4 ]
 : > "$T/formatted"; run; formatted ""            # a leftover request erases nothing
+# leftovers from another use of the card: kept until the user asks
+for at in $data $share; do
+	rm -f "$T"/fs.* "$T/marker"; echo junk > "$T/fs.$at"
+	flash; run
+	[ -e "$SYS/mmcblk0p3" ]; [ "$(cat "$T/fs.$at")" = junk ]
+	touch "$T/marker"; run
+	[ "$(cat "$T/fs.$data")" = ext4 ]; [ "$(cat "$T/fs.$share")" = exfat ]
+	: > "$T/formatted"; run; formatted ""
+done
 echo "mkshare ok"

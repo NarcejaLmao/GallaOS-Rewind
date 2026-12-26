@@ -15,6 +15,10 @@ report() {
 	ls /dev/fb* /dev/input /sys/class/drm /sys/class/backlight
 	grep . /sys/class/drm/*/status /sys/class/backlight/*/*brightness
 	ps
+	echo "--- card setup"
+	cat /tmp/mkshare.log
+	sfdisk -d "${dev%p1}"
+	blkid -p "${dev%p1}"p*
 	echo "--- launcher"
 	cat /tmp/xenon.log
 	echo "--- kernel"
