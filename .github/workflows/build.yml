@@ -2,6 +2,11 @@ name: Build image
 
 on:
   workflow_dispatch:
+    inputs:
+      clean:
+        description: Build from scratch, ignoring caches
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,6 +19,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    env:
+      CCACHE_MAXSIZE: 1G
     steps:
       - uses: actions/checkout@v7
 
@@ -29,25 +36,60 @@ jobs:
       - name: Test launcher
         run: sh tests/run.sh
 
-      # Saves fetching the 1.7 GB AURKNIX release on every run.
+      # The finished build tree: with it, only changed parts are rebuilt. Buildroot
+      # cannot safely reuse it after configuration or package recipe changes, so
+      # those change the key and start a fresh tree.
+      - name: Restore build tree
+        id: tree
+        if: ${{ !inputs.clean }}
+        uses: actions/cache/restore@v6
+        with:
+          path: output
+          key: tree-ubuntu-24.04-${{ hashFiles('build.sh', 'configs/*', 'Config.in', 'external.*', 'package/**/Config.in', 'package/**/*.mk', 'package/**/*.hash', 'package/**/*.patch') }}
+
+      # The next two only matter when the tree has to be built again.
       - name: Restore downloads
         id: dl
+        if: ${{ !inputs.clean && steps.tree.outputs.cache-hit != 'true' }}
         uses: actions/cache/restore@v6
         with:
           path: dl
           key: dl-${{ hashFiles('build.sh', 'configs/*', 'package/**/*.mk', 'package/**/*.hash') }}
           restore-keys: dl-
 
+      - name: Restore compiler cache
+        if: ${{ !inputs.clean && steps.tree.outputs.cache-hit != 'true' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-ubuntu-24.04-${{ github.run_id }}
+          restore-keys: ccache-ubuntu-24.04-
+
       - name: Build
         run: bash build.sh
 
-      # Also runs after a failed build, so the retry need not download again.
+      # Saved only after a successful build, so a broken tree is never reused.
+      - name: Save build tree
+        if: steps.tree.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: output
+          key: tree-ubuntu-24.04-${{ hashFiles('build.sh', 'configs/*', 'Config.in', 'external.*', 'package/**/Config.in', 'package/**/*.mk', 'package/**/*.hash', 'package/**/*.patch') }}
+
+      # These two are saved after a failed build too, so the retry is faster.
       - name: Save downloads
-        if: always() && steps.dl.outputs.cache-hit != 'true' && hashFiles('dl/**') != ''
+        if: always() && steps.tree.outputs.cache-hit != 'true' && steps.dl.outputs.cache-hit != 'true' && hashFiles('dl/**') != ''
         uses: actions/cache/save@v6
         with:
           path: dl
-          key: ${{ steps.dl.outputs.cache-primary-key }}
+          key: dl-${{ hashFiles('build.sh', 'configs/*', 'package/**/*.mk', 'package/**/*.hash') }}
+
+      - name: Save compiler cache
+        if: always() && steps.tree.outputs.cache-hit != 'true' && hashFiles('.ccache/**') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ccache-ubuntu-24.04-${{ github.run_id }}-${{ github.run_attempt }}
 
       - uses: actions/upload-artifact@v7
         with:

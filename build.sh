@@ -7,6 +7,7 @@
 # Environment:
 #   BUILDROOT_DIR  Buildroot tree to use (default: ./.buildroot, cloned if missing)
 #   BR2_DL_DIR     download cache (default: ./dl)
+#   BR2_CCACHE_DIR compiler cache (default: ./.ccache)
 set -euo pipefail
 
 BUILDROOT_VERSION=2026.08.3
@@ -17,6 +18,7 @@ BUILDROOT_DIR=${BUILDROOT_DIR:-$ROOT/.buildroot}
 OUTPUT=$ROOT/output
 IMAGE=$OUTPUT/images/gallaos-rewind-pocket1.img
 export BR2_DL_DIR=${BR2_DL_DIR:-$ROOT/dl}
+export BR2_CCACHE_DIR=${BR2_CCACHE_DIR:-$ROOT/.ccache}
 
 die() { echo "build.sh: $*" >&2; exit 1; }
 
