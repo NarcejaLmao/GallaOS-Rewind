@@ -1,6 +1,7 @@
 ::sysinit:/bin/mount -t proc proc /proc
 ::sysinit:/bin/mount -t sysfs sysfs /sys
 ::sysinit:/bin/mount -t tmpfs tmpfs /tmp
+::sysinit:/usr/bin/splash
 ::sysinit:/bin/sh /usr/bin/mkshare
 ::sysinit:/sbin/insmod /lib/modules/rocknix-joypad.ko
 ::once:/bin/sh /usr/bin/bootlog

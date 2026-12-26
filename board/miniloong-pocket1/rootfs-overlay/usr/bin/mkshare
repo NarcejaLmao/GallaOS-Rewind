@@ -29,6 +29,7 @@ if [ ! -e "$SYS/${name}p2" ]; then
 	# holds the bootloader.
 	start=$(($(cat "$SYS/${name}p1/start") + $(cat "$SYS/${name}p1/size")))
 	say "creating SHARE, do not power off"
+	splash "Setting up card, do not power off" 2>/dev/null
 	echo "start=$start, type=7" | sfdisk --append --wipe never --wipe-partitions never "$card" >/dev/null ||
 		{ say "could not create the partition"; exit 1; }
 	tries=0
