@@ -31,9 +31,12 @@ int main(int argc, char **argv)
 		present();
 		dump(argv[s], fb, W, H);
 		if (s == 1) {                                    /* open and close both menus */
-			assert(!handle(A_OK) && page == E_GAMES);
-			assert(!in_list);
+			rom_dir = "/nonexistent";                       /* no games: no system to open */
+			assert(!handle(A_OK) && page == E_GAMES && !nroms);
+			handle(A_OK); assert(!in_list && !launch);
+			handle(A_BACK);
 			rom_dir = getenv("ROMS");
+			assert(!handle(A_OK) && page == E_GAMES && !in_list);
 			handle(A_OK); assert(in_list && nroms == 2 && !launch);     /* only roms are listed */
 			handle(A_DOWN); assert(rom_sel == 1);
 			handle(A_DOWN); assert(rom_sel == 0);

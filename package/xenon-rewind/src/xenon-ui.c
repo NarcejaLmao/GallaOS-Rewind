@@ -400,7 +400,7 @@ static int by_name(const struct dirent **a, const struct dirent **b)
 	return strcasecmp((*a)->d_name, (*b)->d_name);
 }
 
-/* read the folder again each time the list is opened */
+/* read the folder again each time Games is opened */
 static void scan_roms(void)
 {
 	for (int i = 0; i < nroms; i++) free(roms[i]);
@@ -439,16 +439,16 @@ static void draw_games(void)
 {
 	if (!in_list) {
 		text("Games", 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
+		if (!nroms) {                          /* a system shows only if it has games */
+			text("No games yet", 1, K_DIM, LW / 2, 100, T_C, 255);
+			text("Put NES roms in SHARE:/Roms/NES", 1, K_DIM, LW / 2, 118, T_C, 255);
+			return;
+		}
 		pbox(MARGIN, 52, LW - 2 * MARGIN, 18, K_RED, K_WHITE);
 		text("Nintendo Entertainment System", 1, K_WHITE, LW / 2, 57, T_C, 255);
 		return;
 	}
 	text("Nintendo Entertainment System", 1, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
-	if (!nroms) {
-		text("No games yet", 1, K_DIM, LW / 2, 100, T_C, 255);
-		text("Put NES roms in SHARE:/Roms/NES", 1, K_DIM, LW / 2, 118, T_C, 255);
-		return;
-	}
 	if (rom_sel < rom_top) rom_top = rom_sel;
 	if (rom_sel >= rom_top + ROWS) rom_top = rom_sel - ROWS + 1;
 	for (int i = rom_top; i < nroms && i < rom_top + ROWS; i++)
@@ -574,7 +574,7 @@ static int handle(int a)
 	if (a == A_POWER) { confirm = sel = E_POWEROFF; return 0; }
 	if (page == E_GAMES) {
 		if (!in_list) {
-			if (a == A_OK) { in_list = 1; launch_failed = 0; scan_roms(); }
+			if (a == A_OK && nroms) { in_list = 1; launch_failed = 0; }
 			if (a == A_BACK) page = -1;
 			return 0;
 		}
@@ -593,6 +593,7 @@ static int handle(int a)
 	if (a == A_LEFT)  sel = (sel + NENTRY - 1) % NENTRY;
 	if (a == A_RIGHT) sel = (sel + 1) % NENTRY;
 	if (a == A_OK) {
+		if (sel == E_GAMES) scan_roms();
 		if (sel == E_GAMES || sel == E_SETTINGS) page = sel;
 		else confirm = sel;
 	}
