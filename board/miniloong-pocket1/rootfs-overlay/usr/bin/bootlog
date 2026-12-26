@@ -1,6 +1,12 @@
 #!/bin/sh
 # Saves boot.log to the card's boot partition, for when the screen stays dark.
-[ -f /mnt/card/rk3566-miniloong.dtb ] || exit 0
+mkdir -p /tmp/boot
+for dev in /dev/mmcblk*p1; do
+	mount -t vfat -o sync "$dev" /tmp/boot 2>/dev/null || continue
+	[ -f /tmp/boot/rk3566-miniloong.dtb ] && break
+	umount /tmp/boot
+done
+[ -f /tmp/boot/rk3566-miniloong.dtb ] || exit 0
 
 report() {
 	echo "===== $1"
@@ -14,8 +20,8 @@ report() {
 	dmesg
 }
 
-report start > /mnt/card/boot.log 2>&1
+report start > /tmp/boot/boot.log 2>&1
 sync
 sleep 15
-report "after 15 s" >> /mnt/card/boot.log 2>&1
-sync
+report "after 15 s" >> /tmp/boot/boot.log 2>&1
+umount /tmp/boot
