@@ -5,7 +5,9 @@ cd "$(dirname "$0")"
 out=$(mktemp -d)
 gcc -std=gnu11 -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function render.c \
 	-o "$out/render" $(sdl2-config --cflags --libs) -lm
-"$out/render" "$out/menu.ppm" "$out/confirm.ppm"
+mkdir "$out/roms"
+touch "$out/roms/Test Game (USA).nes" "$out/roms/another.NES" "$out/roms/._junk.nes" "$out/roms/notes.txt"
+ROMS="$out/roms" "$out/render" "$out/menu.ppm" "$out/confirm.ppm" "$out/games.ppm"
 echo "screens written to $out"
 # The boot logo must build without SDL.
 gcc -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-unused-const-variable \

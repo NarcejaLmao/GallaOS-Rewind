@@ -1,0 +1,8 @@
+config BR2_PACKAGE_RETROARCH
+	bool "retroarch"
+	select BR2_PACKAGE_ALSA_LIB
+	help
+	  RetroArch with the RGUI menu and a framebuffer video driver for
+	  the MiniLoong Pocket 1.
+
+	  https://www.retroarch.com

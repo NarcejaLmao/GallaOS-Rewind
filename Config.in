@@ -1,2 +1,4 @@
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/aurknix-boot/Config.in"
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/xenon-rewind/Config.in"
+source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/retroarch/Config.in"
+source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/libretro-mesen/Config.in"

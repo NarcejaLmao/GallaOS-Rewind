@@ -14,10 +14,13 @@
 #include <linux/input.h>
 #include <linux/kd.h>
 #include <math.h>
+#include <strings.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -372,11 +375,93 @@ static void draw_main(float dt, Uint32 now)
 	text(MAIN_DESC[sel], 1, K_DIM, LW / 2, by + 24 + 10, T_C, 255);
 }
 
-/* Games and Settings have nothing in them yet. */
+/* ---------------------------------------------------------------- games */
+
+#define ROM_DIR  "/mnt/share/Roms/NES"
+#define ROWS     13
+
+static const char *rom_dir = ROM_DIR;
+static struct dirent **roms;
+static int nroms, rom_sel, rom_top;
+static int in_list;                            /* the NES game list is open */
+static int launch;                             /* start the selected game */
+static int launch_failed;
+
+static int is_rom(const struct dirent *e)
+{
+	const char *dot = strrchr(e->d_name, '.');
+	if (e->d_name[0] == '.' || !dot) return 0;     /* also skips macOS "._" files */
+	return !strcasecmp(dot, ".nes") || !strcasecmp(dot, ".unf") ||
+	       !strcasecmp(dot, ".unif") || !strcasecmp(dot, ".zip");
+}
+
+static int by_name(const struct dirent **a, const struct dirent **b)
+{
+	return strcasecmp((*a)->d_name, (*b)->d_name);
+}
+
+/* read the folder again each time the list is opened */
+static void scan_roms(void)
+{
+	for (int i = 0; i < nroms; i++) free(roms[i]);
+	free(roms);
+	roms = NULL;
+	nroms = scandir(rom_dir, &roms, is_rom, by_name);
+	if (nroms < 0) { nroms = 0; roms = NULL; }
+	if (rom_sel >= nroms) rom_sel = nroms ? nroms - 1 : 0;
+}
+
+static void move_rom(int by, int wrap)
+{
+	if (!nroms) return;
+	rom_sel += by;
+	if (wrap) rom_sel = (rom_sel + nroms) % nroms;
+	else rom_sel = clampi(rom_sel, 0, nroms - 1);
+	launch_failed = 0;
+}
+
+static void draw_row(const char *s, int y, int selected)
+{
+	char name[160];
+	const char *dot = strrchr(s, '.');
+	int n = dot && dot != s ? (int)(dot - s) : (int)strlen(s), max = (LW - 3 * MARGIN) / PXF_ADV - 2;
+	snprintf(name, sizeof(name), "%.*s", n, s);
+	if (text_len(name) > max) {                    /* cut on a character boundary */
+		const char *p = name;
+		for (int i = 0; i < max - 2; i++) utf8_next(&p);
+		snprintf(name + (p - name), sizeof(name) - (p - name), "..");
+	}
+	if (selected) pbox(MARGIN, y - 2, LW - 2 * MARGIN, 12, K_RED, K_WHITE);
+	text(name, 1, K_WHITE, MARGIN + 6, y, T_L, 255);
+}
+
+static void draw_games(void)
+{
+	if (!in_list) {
+		text("Games", 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
+		pbox(MARGIN, 52, LW - 2 * MARGIN, 18, K_RED, K_WHITE);
+		text("Nintendo Entertainment System", 1, K_WHITE, LW / 2, 57, T_C, 255);
+		return;
+	}
+	text("Nintendo Entertainment System", 1, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
+	if (!nroms) {
+		text("No games yet", 1, K_DIM, LW / 2, 100, T_C, 255);
+		text("Put NES roms in SHARE:/Roms/NES", 1, K_DIM, LW / 2, 118, T_C, 255);
+		return;
+	}
+	if (rom_sel < rom_top) rom_top = rom_sel;
+	if (rom_sel >= rom_top + ROWS) rom_top = rom_sel - ROWS + 1;
+	for (int i = rom_top; i < nroms && i < rom_top + ROWS; i++)
+		draw_row(roms[i]->d_name, 42 + (i - rom_top) * 12, i == rom_sel);
+	if (launch_failed)
+		text("Could not start that game", 1, K_REDL, LW / 2, FOOT_Y - 17, T_C, 255);
+}
+
+/* Settings has nothing in it yet. */
 static void draw_page(void)
 {
 	text(MAIN_LABEL[page], 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
-	text(page == E_GAMES ? "No games yet" : "No settings yet", 1, K_DIM, LW / 2, 110, T_C, 255);
+	text("No settings yet", 1, K_DIM, LW / 2, 110, T_C, 255);
 }
 
 static void draw_confirm(void)
@@ -397,7 +482,11 @@ static void draw_frame(float dt, float t, Uint32 now)
 	static const Hint back[] = { { "B", "Back" } };
 	draw_background(dt, t);
 	draw_header();
-	if (page >= 0) {
+	if (page == E_GAMES) {
+		static const Hint pick[] = { { "A", "Select" }, { "B", "Back" } };
+		draw_games();
+		draw_footer(pick, 2);
+	} else if (page >= 0) {
 		draw_page();
 		draw_footer(back, 1);
 	} else {
@@ -418,10 +507,10 @@ static void present(void)
 
 /* ---------------------------------------------------------------- input */
 
-enum { A_NONE, A_LEFT, A_RIGHT, A_OK, A_BACK, A_POWER };
+enum { A_NONE, A_LEFT, A_RIGHT, A_OK, A_BACK, A_POWER, A_UP, A_DOWN };
 
 #define MAXIN 16
-static int in_fd[MAXIN], stick_dir[MAXIN];
+static int in_fd[MAXIN], stick_dir[MAXIN], stick_y[MAXIN];
 
 static void scan_input(void)
 {
@@ -429,13 +518,15 @@ static void scan_input(void)
 		char p[32];
 		if (in_fd[i] >= 0) continue;
 		snprintf(p, sizeof(p), "/dev/input/event%d", i);
-		in_fd[i] = open(p, O_RDONLY | O_NONBLOCK);
+		in_fd[i] = open(p, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 	}
 }
 
 static int code_to_action(int code)
 {
 	switch (code) {
+	case BTN_DPAD_UP:    case KEY_UP:    return A_UP;
+	case BTN_DPAD_DOWN:  case KEY_DOWN:  return A_DOWN;
 	case BTN_DPAD_LEFT:  case KEY_LEFT:  return A_LEFT;
 	case BTN_DPAD_RIGHT: case KEY_RIGHT: return A_RIGHT;
 	case BTN_EAST:  case BTN_START: case KEY_ENTER: return A_OK;      /* A */
@@ -455,14 +546,16 @@ static int poll_input(void)
 			if (ev.type == EV_KEY && ev.value == 1) {
 				int a = code_to_action(ev.code);
 				if (a) return a;
-			} else if (ev.type == EV_ABS && ev.code == ABS_X) {          /* analog stick */
+			} else if (ev.type == EV_ABS && (ev.code == ABS_X || ev.code == ABS_Y)) {          /* analog stick */
 				struct input_absinfo ai;
-				if (ioctl(in_fd[i], EVIOCGABS(ABS_X), &ai) || ai.maximum <= ai.minimum) continue;
+				if (ioctl(in_fd[i], EVIOCGABS(ev.code), &ai) || ai.maximum <= ai.minimum) continue;
 				int mid = (ai.maximum + ai.minimum) / 2, th = (ai.maximum - ai.minimum) / 4;
 				int d = ev.value < mid - th ? -1 : ev.value > mid + th ? 1 : 0;
-				if (d == stick_dir[i]) continue;
-				stick_dir[i] = d;
-				if (d) return d < 0 ? A_LEFT : A_RIGHT;
+				int *held = ev.code == ABS_X ? &stick_dir[i] : &stick_y[i];
+				if (d == *held) continue;
+				*held = d;
+				if (d && ev.code == ABS_X) return d < 0 ? A_LEFT : A_RIGHT;
+				if (d) return d < 0 ? A_UP : A_DOWN;
 			}
 		}
 		if (n < 0 && errno == ENODEV) { close(in_fd[i]); in_fd[i] = -1; }
@@ -479,6 +572,20 @@ static int handle(int a)
 		return 0;
 	}
 	if (a == A_POWER) { confirm = sel = E_POWEROFF; return 0; }
+	if (page == E_GAMES) {
+		if (!in_list) {
+			if (a == A_OK) { in_list = 1; launch_failed = 0; scan_roms(); }
+			if (a == A_BACK) page = -1;
+			return 0;
+		}
+		if (a == A_UP)    move_rom(-1, 1);
+		if (a == A_DOWN)  move_rom(1, 1);
+		if (a == A_LEFT)  move_rom(-ROWS, 0);
+		if (a == A_RIGHT) move_rom(ROWS, 0);
+		if (a == A_OK && nroms) launch = 1;
+		if (a == A_BACK)  in_list = 0;
+		return 0;
+	}
 	if (page >= 0) {
 		if (a == A_BACK) page = -1;
 		return 0;
@@ -490,6 +597,34 @@ static int handle(int a)
 		else confirm = sel;
 	}
 	return 0;
+}
+
+/* --------------------------------------------------------------- launch */
+
+static const char *runner = "/usr/bin/rungame";
+
+/* Blocks until the game is quit. Returns 0 if it ran and ended normally. */
+static int run_game(void)
+{
+	char path[PATH_MAX];
+	int status;
+	snprintf(path, sizeof(path), "%s/%s", rom_dir, roms[rom_sel]->d_name);
+	pid_t pid = fork();
+	if (pid < 0) return -1;
+	if (!pid) {
+		execl(runner, runner, path, (char *)NULL);
+		_exit(127);
+	}
+	while (waitpid(pid, &status, 0) < 0)
+		if (errno != EINTR) return -1;
+	/* drop presses made during the game, so they do not act on the menu */
+	for (int i = 0; i < MAXIN; i++) {
+		struct input_event ev;
+		stick_dir[i] = stick_y[i] = 0;
+		if (in_fd[i] >= 0)
+			while (read(in_fd[i], &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) ;
+	}
+	return WIFEXITED(status) && !WEXITSTATUS(status) ? 0 : -1;
 }
 
 /* ----------------------------------------------------------------- main */
@@ -531,6 +666,13 @@ int main(void)
 				execl(cmd, cmd, (char *)NULL);
 				confirm = -1;                                 /* only reached if exec failed */
 			}
+		if (launch) {
+			launch = 0;
+			rect(0, 0, LW, LH, K_BLACK);
+			present();
+			launch_failed = run_game() != 0;
+			now = last = SDL_GetTicks();
+		}
 		update_battery(now);
 		draw_frame((now - last) / 1000.f, now / 1000.f, now);
 		last = now;

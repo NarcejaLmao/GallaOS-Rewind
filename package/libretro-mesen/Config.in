@@ -1,0 +1,7 @@
+config BR2_PACKAGE_LIBRETRO_MESEN
+	bool "libretro-mesen"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  Mesen, a NES and Famicom emulator, as a libretro core.
+
+	  https://github.com/libretro/Mesen

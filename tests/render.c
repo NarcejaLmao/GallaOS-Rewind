@@ -1,31 +1,52 @@
 /* Host test: renders through the real blit path into a fake 720x960 panel, then
- * writes the picture as the user would see it. usage: render <menu.ppm> <confirm.ppm> */
+ * writes the picture as the user would see it. usage: render <menu.ppm> <confirm.ppm> <games.ppm> */
 #define main xenon_main
 #include "../package/xenon-rewind/src/xenon-ui.c"
 #undef main
 #include <assert.h>
 
+static void dump(const char *path, const Uint32 *fb, int W, int H)
+{
+	FILE *f = fopen(path, "wb");
+	fprintf(f, "P6 960 720 255\n");
+	for (int uy = 0; uy < 720; uy++)
+		for (int ux = 0; ux < 960; ux++) {          /* panel turned back upright */
+			Uint32 p = fb[(H - 1 - ux) * W + uy];
+			fputc(p >> 16 & 255, f); fputc(p >> 8 & 255, f); fputc(p & 255, f);
+		}
+	fclose(f);
+	(void)W;
+}
+
 int main(int argc, char **argv)
 {
 	enum { W = 720, H = 960 };
 	static Uint32 fb[W * H];
-	assert(argc == 3 && !ui_init());
+	assert(argc == 4 && !ui_init());
 	fb_w = W; fb_h = H; fb_stride = W * 4; fb_len = sizeof(fb);
 	fb_map = (Uint8 *)fb; fb_shadow = malloc(sizeof(fb)); rot = ROT_CCW;
 	batt_pct = 80;
 	for (int s = 1; s <= 2; s++) {
 		for (int i = 0; i < 60; i++) draw_frame(1 / 30.f, i / 30.f, i * 33);
 		present();
-		FILE *f = fopen(argv[s], "wb");
-		fprintf(f, "P6 960 720 255\n");
-		for (int uy = 0; uy < 720; uy++)
-			for (int ux = 0; ux < 960; ux++) {          /* panel turned back upright */
-				Uint32 p = fb[(H - 1 - ux) * W + uy];
-				fputc(p >> 16 & 255, f); fputc(p >> 8 & 255, f); fputc(p & 255, f);
-			}
-		fclose(f);
+		dump(argv[s], fb, W, H);
 		if (s == 1) {                                    /* open and close both menus */
 			assert(!handle(A_OK) && page == E_GAMES);
+			assert(!in_list);
+			rom_dir = getenv("ROMS");
+			handle(A_OK); assert(in_list && nroms == 2 && !launch);     /* only roms are listed */
+			handle(A_DOWN); assert(rom_sel == 1);
+			handle(A_DOWN); assert(rom_sel == 0);
+			handle(A_UP); assert(rom_sel == 1);
+			handle(A_OK); assert(launch);
+			runner = "/bin/true"; assert(!run_game());
+			runner = "/bin/false"; assert(run_game());
+			launch = 0;
+			present();
+			draw_frame(1 / 30.f, 2.f, 2000);
+			present();
+			dump(argv[3], fb, W, H);
+			handle(A_BACK); assert(!in_list && page == E_GAMES);
 			handle(A_BACK); handle(A_RIGHT);
 			assert(!handle(A_OK) && page == E_SETTINGS);
 			handle(A_BACK); handle(A_RIGHT);

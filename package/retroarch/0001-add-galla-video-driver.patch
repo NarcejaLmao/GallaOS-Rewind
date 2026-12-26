@@ -1,0 +1,30 @@
+--- a/gfx/video_driver.h
++++ b/gfx/video_driver.h
+@@ -1366,6 +1366,7 @@
+ extern video_driver_t video_sixel;
+ extern video_driver_t video_network;
+ extern video_driver_t video_oga;
++extern video_driver_t video_galla;
+ extern video_driver_t video_null;
+ 
+ extern const gfx_ctx_driver_t gfx_ctx_osmesa;
+--- a/gfx/video_driver.c
++++ b/gfx/video_driver.c
+@@ -342,6 +342,7 @@
+ };
+ 
+ const video_driver_t *video_drivers[] = {
++   &video_galla,
+ #ifdef HAVE_GCM
+    &video_gcm,
+ #endif
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -340,6 +340,7 @@
+        input/common/input_hid_common.o \
+        led/led_driver.o \
+        gfx/video_driver.o \
++       gfx/drivers/galla_gfx.o \
+        gfx/gfx_display.o \
+        gfx/gfx_animation.o \
+        configuration.o \

@@ -49,3 +49,9 @@ if [ $? -eq 2 ]; then
 	sync
 	say "SHARE is ready"
 fi
+
+# Mount SHARE and make the folders games go in.
+mkdir -p /mnt/share
+mount "$share" /mnt/share || { say "could not mount SHARE"; exit 1; }
+mkdir -p /mnt/share/Roms/NES /mnt/share/Saves/NES /mnt/share/States/NES /mnt/share/BIOS
+sync
