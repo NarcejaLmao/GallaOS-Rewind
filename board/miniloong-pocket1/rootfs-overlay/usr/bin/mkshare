@@ -1,0 +1,50 @@
+#!/bin/sh
+# First boot: creates an empty exFAT partition, SHARE, in the card's unused space.
+# Does nothing once it exists, and never formats a partition that holds a filesystem.
+SYS=${SYS:-/sys/class/block}
+DEV=${DEV:-/dev}
+
+say() { echo "mkshare: $*"; echo "mkshare: $*" >/dev/console 2>/dev/null; }
+
+# Our card is the one whose disk ID matches genimage.cfg. This keeps the internal
+# eMMC and any second card out of reach.
+find_card() {
+	for d in "$DEV"/mmcblk[0-9]; do
+		[ "$(sfdisk --disk-id "$d" 2>/dev/null)" = 0x52455744 ] && { echo "$d"; return 0; }
+	done
+	return 1
+}
+
+tries=0
+until card=$(find_card); do
+	tries=$((tries + 1))
+	[ "$tries" -lt 10 ] || { say "card not found"; exit 1; }
+	sleep 1
+done
+name=${card##*/}
+share=${card}p2
+
+if [ ! -e "$SYS/${name}p2" ]; then
+	# The start is explicit: left to choose, sfdisk could pick the gap that
+	# holds the bootloader.
+	start=$(($(cat "$SYS/${name}p1/start") + $(cat "$SYS/${name}p1/size")))
+	say "creating SHARE, do not power off"
+	echo "start=$start, type=7" | sfdisk --append --wipe never --wipe-partitions never "$card" >/dev/null ||
+		{ say "could not create the partition"; exit 1; }
+	tries=0
+	until [ -e "$share" ]; do
+		tries=$((tries + 1))
+		[ "$tries" -lt 10 ] || { say "new partition did not appear"; exit 1; }
+		sleep 1
+	done
+fi
+
+# blkid returns 2 only when it finds nothing. A filesystem left from an earlier
+# install (reflashing removes just the partition entry) is therefore kept.
+blkid -p "$share" >/dev/null 2>&1
+if [ $? -eq 2 ]; then
+	say "formatting SHARE"
+	mkfs.exfat -L SHARE "$share" >/dev/null || { say "format failed"; exit 1; }
+	sync
+	say "SHARE is ready"
+fi
