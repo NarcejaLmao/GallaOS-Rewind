@@ -2,6 +2,7 @@
 ::sysinit:/bin/mount -t sysfs sysfs /sys
 ::sysinit:/bin/mount -t tmpfs tmpfs /tmp
 ::sysinit:/sbin/insmod /lib/modules/rocknix-joypad.ko
+::sysinit:/bin/sh /usr/bin/mountcard
 ::once:/bin/sh /usr/bin/bootlog
 ::respawn:/usr/bin/xenon-ui 2>>/tmp/xenon.log
 ::shutdown:/bin/umount -a -r

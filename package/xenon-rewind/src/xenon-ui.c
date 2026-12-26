@@ -2,7 +2,7 @@
  * xenon-ui.c - GallaOS-Rewind launcher for the MiniLoong Pocket 1.
  *
  * The plain Xenon shell (background, header, clock, battery, tiles, footer) with
- * nothing behind it: the only things it does are restart and power off.
+ * a Games list (shell scripts in the card's games folder), restart and power off.
  * Drawing code is taken from GallaOS-Xenon (MIT, see LICENSE).
  */
 #define _GNU_SOURCE
@@ -15,11 +15,13 @@
 #include <linux/input.h>
 #include <linux/kd.h>
 #include <math.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -339,10 +341,10 @@ static void draw_footer(const Hint *h, int n)
 
 /* ------------------------------------------------------------ main menu */
 
-enum { E_RESTART, E_POWEROFF, NENTRY };
-static const char *const MAIN_LABEL[NENTRY] = { "Restart", "Power Off" };
-static const char *const MAIN_DESC[NENTRY] = { "Restart the device", "Power the device off" };
-static const int MAIN_ICON[NENTRY] = { ICON_REBOOT, ICON_POWER };
+enum { E_GAMES, E_RESTART, E_POWEROFF, NENTRY };
+static const char *const MAIN_LABEL[NENTRY] = { "Games", "Restart", "Power Off" };
+static const char *const MAIN_DESC[NENTRY] = { "Play a game from the card", "Restart the device", "Power the device off" };
+static const int MAIN_ICON[NENTRY] = { ICON_APPS, ICON_REBOOT, ICON_POWER };
 
 static int sel, confirm = -1;                  /* confirm: entry awaiting a yes/no, or -1 */
 static float main_zoom[NENTRY];
@@ -385,6 +387,53 @@ static void draw_main(float dt, Uint32 now)
 	text(MAIN_DESC[sel], 1, K_DIM, LW / 2, by + 24 + 10, T_C, 255);
 }
 
+/* ----------------------------------------------------------- games menu */
+
+/* A game is any .sh file in the games folder on the card. */
+#define MAXGAMES 256
+#define ROWS     10
+static const char *games_dir = "/mnt/card/games";
+static char games[MAXGAMES][128];
+static int ngames, gsel, gtop, in_games;
+
+static int by_name(const void *a, const void *b) { return strcasecmp(a, b); }
+
+static void scan_games(void)
+{
+	DIR *d = opendir(games_dir);
+	struct dirent *e;
+	ngames = gsel = gtop = 0;
+	if (!d) return;
+	while (ngames < MAXGAMES && (e = readdir(d))) {
+		size_t n = strlen(e->d_name);
+		if (e->d_name[0] == '.' || n < 4 || n >= sizeof(games[0]) ||
+		    strcasecmp(e->d_name + n - 3, ".sh"))
+			continue;
+		strcpy(games[ngames++], e->d_name);
+	}
+	closedir(d);
+	qsort(games, ngames, sizeof(games[0]), by_name);
+}
+
+static void draw_games(void)
+{
+	text("Games", 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
+	if (!ngames) {
+		text("No games found", 1, K_WHITE, LW / 2, 100, T_C | T_BOLD, 255);
+		text("Put .sh files in the card's games folder", 1, K_DIM, LW / 2, 118, T_C, 255);
+		return;
+	}
+	if (gsel < gtop) gtop = gsel;
+	if (gsel >= gtop + ROWS) gtop = gsel - ROWS + 1;
+	for (int i = gtop; i < ngames && i < gtop + ROWS; i++) {
+		int y = 48 + (i - gtop) * 16;
+		char name[46];
+		snprintf(name, sizeof(name), "%.*s", (int)strlen(games[i]) - 3, games[i]);
+		if (i == gsel) pbox(MARGIN, y - 4, LW - 2 * MARGIN, 15, K_RED, K_WHITE);
+		text(name, 1, i == gsel ? K_WHITE : K_DIM, MARGIN + 6, y, T_L, 255);
+	}
+}
+
 static void draw_confirm(void)
 {
 	static const Hint h[] = { { "A", "Yes" }, { "B", "No" } };
@@ -400,10 +449,16 @@ static void draw_confirm(void)
 static void draw_frame(float dt, float t, Uint32 now)
 {
 	static const Hint h[] = { { "A", "Select" } };
+	static const Hint gh[] = { { "A", "Play" }, { "B", "Back" } };
 	draw_background(dt, t);
 	draw_header();
-	draw_main(dt, now);
-	draw_footer(h, 1);
+	if (in_games) {
+		draw_games();
+		draw_footer(gh, 2);
+	} else {
+		draw_main(dt, now);
+		draw_footer(h, 1);
+	}
 	if (confirm >= 0) draw_confirm();
 }
 
@@ -474,10 +529,10 @@ static void present(void)
 
 /* ---------------------------------------------------------------- input */
 
-enum { A_NONE, A_LEFT, A_RIGHT, A_OK, A_BACK, A_POWER };
+enum { A_NONE, A_LEFT, A_RIGHT, A_UP, A_DOWN, A_OK, A_BACK, A_POWER };
 
 #define MAXIN 16
-static int in_fd[MAXIN], stick_dir[MAXIN];
+static int in_fd[MAXIN], stick_dir[MAXIN], stick_ydir[MAXIN];
 
 static void scan_input(void)
 {
@@ -494,6 +549,8 @@ static int code_to_action(int code)
 	switch (code) {
 	case BTN_DPAD_LEFT:  case KEY_LEFT:  return A_LEFT;
 	case BTN_DPAD_RIGHT: case KEY_RIGHT: return A_RIGHT;
+	case BTN_DPAD_UP:    case KEY_UP:    return A_UP;
+	case BTN_DPAD_DOWN:  case KEY_DOWN:  return A_DOWN;
 	case BTN_EAST:  case BTN_START: case KEY_ENTER: return A_OK;      /* A */
 	case BTN_SOUTH: case KEY_ESC:   return A_BACK;                    /* B */
 	case KEY_POWER: return A_POWER;
@@ -511,14 +568,16 @@ static int poll_input(void)
 			if (ev.type == EV_KEY && ev.value == 1) {
 				int a = code_to_action(ev.code);
 				if (a) return a;
-			} else if (ev.type == EV_ABS && ev.code == ABS_X) {          /* analog stick */
+			} else if (ev.type == EV_ABS && (ev.code == ABS_X || ev.code == ABS_Y)) { /* analog stick */
 				struct input_absinfo ai;
-				if (ioctl(in_fd[i], EVIOCGABS(ABS_X), &ai) || ai.maximum <= ai.minimum) continue;
+				int *last = ev.code == ABS_X ? &stick_dir[i] : &stick_ydir[i];
+				if (ioctl(in_fd[i], EVIOCGABS(ev.code), &ai) || ai.maximum <= ai.minimum) continue;
 				int mid = (ai.maximum + ai.minimum) / 2, th = (ai.maximum - ai.minimum) / 4;
 				int d = ev.value < mid - th ? -1 : ev.value > mid + th ? 1 : 0;
-				if (d == stick_dir[i]) continue;
-				stick_dir[i] = d;
-				if (d) return d < 0 ? A_LEFT : A_RIGHT;
+				if (d == *last) continue;
+				*last = d;
+				if (d && ev.code == ABS_X) return d < 0 ? A_LEFT : A_RIGHT;
+				if (d) return d < 0 ? A_UP : A_DOWN;
 			}
 		}
 		if (n < 0 && errno == ENODEV) { close(in_fd[i]); in_fd[i] = -1; }
@@ -526,7 +585,7 @@ static int poll_input(void)
 	return A_NONE;
 }
 
-/* returns 1 when the confirmed power action should run */
+/* returns 1 when the confirmed power action or the selected game should run */
 static int handle(int a)
 {
 	if (confirm >= 0) {
@@ -534,11 +593,39 @@ static int handle(int a)
 		if (a == A_BACK || a == A_POWER) confirm = -1;
 		return 0;
 	}
+	if (a == A_POWER) { confirm = sel = E_POWEROFF; return 0; }
+	if (in_games) {
+		if (a == A_UP && ngames)   gsel = (gsel + ngames - 1) % ngames;
+		if (a == A_DOWN && ngames) gsel = (gsel + 1) % ngames;
+		if (a == A_BACK) in_games = 0;
+		return a == A_OK && ngames;
+	}
 	if (a == A_LEFT)  sel = (sel + NENTRY - 1) % NENTRY;
 	if (a == A_RIGHT) sel = (sel + 1) % NENTRY;
-	if (a == A_OK)    confirm = sel;
-	if (a == A_POWER) confirm = sel = E_POWEROFF;
+	if (a == A_OK && sel == E_GAMES) { scan_games(); in_games = 1; }
+	else if (a == A_OK) confirm = sel;
 	return 0;
+}
+
+/* Runs the selected game and waits for it. A short press of Power ends it. */
+static void play(int tty)
+{
+	int status;
+	pid_t pid = fork();
+	if (pid == 0) {
+		setpgid(0, 0);
+		if (!chdir(games_dir)) execl("/bin/sh", "sh", games[gsel], (char *)NULL);
+		_exit(127);
+	}
+	if (pid < 0) return;
+	while (waitpid(pid, &status, WNOHANG) == 0) {
+		int a;
+		while ((a = poll_input()))
+			if (a == A_POWER) kill(-pid, SIGKILL);
+		SDL_Delay(50);
+	}
+	while (poll_input()) ;                               /* drop the game's button presses */
+	if (tty >= 0) ioctl(tty, KDSETMODE, KD_GRAPHICS);
 }
 
 /* ----------------------------------------------------------------- main */
@@ -574,6 +661,7 @@ int main(void)
 		if (now >= rescan) { scan_input(); rescan = now + 2000; }
 		while ((a = poll_input()))
 			if (handle(a)) {
+				if (confirm < 0) { play(tty); last = SDL_GetTicks(); continue; }
 				const char *cmd = confirm == E_RESTART ? "/sbin/reboot" : "/sbin/poweroff";
 				rect(0, 0, LW, LH, K_BLACK);
 				present();

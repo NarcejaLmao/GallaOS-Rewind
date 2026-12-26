@@ -1,0 +1,14 @@
+#!/bin/sh
+# Mounts the card's boot partition on /mnt/card (games and boot.log live there).
+mkdir -p /mnt/card
+for try in 1 2 3 4 5; do
+	for dev in /dev/mmcblk*p1; do
+		mount -t vfat -o sync "$dev" /mnt/card 2>/dev/null || continue
+		if [ -f /mnt/card/rk3566-miniloong.dtb ]; then
+			mkdir -p /mnt/card/games
+			exit 0
+		fi
+		umount /mnt/card
+	done
+	sleep 1
+done
