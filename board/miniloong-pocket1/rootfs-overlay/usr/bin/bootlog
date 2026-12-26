@@ -10,7 +10,8 @@ done
 
 report() {
 	echo "===== $1"
-	cat /proc/cmdline /proc/uptime
+	cat /proc/cmdline /proc/uptime /proc/partitions
+	grep mmcblk /proc/mounts
 	ls /dev/fb* /dev/input /sys/class/drm /sys/class/backlight
 	grep . /sys/class/drm/*/status /sys/class/backlight/*/*brightness
 	ps
