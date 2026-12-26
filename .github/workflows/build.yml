@@ -39,7 +39,7 @@ jobs:
           restore-keys: dl-
 
       - name: Build
-        run: ./build.sh
+        run: bash build.sh
 
       # Also runs after a failed build, so the retry need not download again.
       - name: Save downloads
