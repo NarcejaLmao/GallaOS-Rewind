@@ -42,8 +42,8 @@ int main(int argc, char **argv)
 			handle(A_DOWN); assert(rom_sel == 0);
 			handle(A_UP); assert(rom_sel == 1);
 			handle(A_OK); assert(launch);
-			runner = "/bin/true"; assert(!run_game());
-			runner = "/bin/false"; assert(run_game());
+			runner = getenv("RUN_OK"); assert(!run_game());
+			runner = getenv("RUN_FAIL"); assert(run_game());
 			launch = 0;
 			present();
 			draw_frame(1 / 30.f, 2.f, 2000);

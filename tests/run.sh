@@ -7,7 +7,10 @@ gcc -std=gnu11 -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function rend
 	-o "$out/render" $(sdl2-config --cflags --libs) -lm
 mkdir "$out/roms"
 touch "$out/roms/Test Game (USA).nes" "$out/roms/another.NES" "$out/roms/._junk.nes" "$out/roms/notes.txt"
-ROMS="$out/roms" "$out/render" "$out/menu.ppm" "$out/confirm.ppm" "$out/games.ppm"
+# not executable, like rungame in the repository
+echo 'exit 0' > "$out/ok.sh"
+echo 'exit 1' > "$out/fail.sh"
+ROMS="$out/roms" RUN_OK="$out/ok.sh" RUN_FAIL="$out/fail.sh" "$out/render" "$out/menu.ppm" "$out/confirm.ppm" "$out/games.ppm"
 echo "screens written to $out"
 # The boot logo must build without SDL.
 gcc -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-unused-const-variable \
