@@ -132,6 +132,8 @@ static void galla_draw(galla_t *g, const uint32_t *src,
       unsigned sw, unsigned sh, unsigned dw, unsigned dh)
 {
    static int col[4096], row[4096];   /* panel column/row -> source offset */
+   static uint32_t line[4096];        /* one panel row, built in normal memory */
+   int x0 = 0, x1, last = -1;
    int turned = g->rot & 1;
    int uw     = turned ? g->h : g->w;
    int uh     = turned ? g->w : g->h;
@@ -162,14 +164,25 @@ static void galla_draw(galla_t *g, const uint32_t *src,
          row[y] = (u >= oy && u < oy + (int)dh) ? (int)((u - oy) * sh / dh * sw) : -1;
    }
 
+   /* The picture is one unbroken span of each panel row */
+   while (x0 < g->w && col[x0] < 0)
+      x0++;
+   for (x1 = x0; x1 < g->w && col[x1] >= 0; x1++) ;
+
+   /* Scaling up repeats rows, so build each once and copy it in one go: the
+    * framebuffer is slow to write a pixel at a time. */
    for (y = 0; y < g->h; y++)
    {
-      uint32_t *out = g->map + (size_t)y * g->stride;
       if (row[y] < 0)
          continue;
-      for (x = 0; x < g->w; x++)
-         if (col[x] >= 0)
-            out[x] = src[row[y] + col[x]];
+      if (row[y] != last)
+      {
+         last = row[y];
+         for (x = x0; x < x1; x++)
+            line[x] = src[last + col[x]];
+      }
+      memcpy(g->map + (size_t)y * g->stride + x0, line + x0,
+            (size_t)(x1 - x0) * 4);
    }
 }
 

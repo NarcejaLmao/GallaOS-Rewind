@@ -56,6 +56,11 @@ if compgen -G "$OUTPUT/build/aurknix-boot-*/.stamp_images_installed" >/dev/null;
 	br aurknix-boot-reinstall
 fi
 
+if compgen -G "$OUTPUT/build/retroarch-*/.stamp_built" >/dev/null; then
+	cp "$ROOT/package/retroarch/galla_gfx.c" "$OUTPUT"/build/retroarch-*/gfx/drivers/
+	br retroarch-rebuild
+fi
+
 br
 
 [ -f "$IMAGE" ] || die "build finished but $IMAGE is missing"
