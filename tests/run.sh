@@ -15,6 +15,7 @@ cp "$(command -v sleep)" "$out/fakearch"
 echo "\"$out/fakearch\" 30" > "$out/hang.sh"
 echo "trap '' TERM; \"$out/fakearch\" 30" > "$out/stuck.sh"
 RUN_HANG="$out/hang.sh" RUN_STUCK="$out/stuck.sh" \
+STAMP="$out/splash.time" \
 ROMS="$out/roms" RUN_OK="$out/ok.sh" RUN_FAIL="$out/fail.sh" "$out/render" "$out/menu.ppm" "$out/confirm.ppm" "$out/games.ppm"
 echo "screens written to $out"
 # The boot logo must build without SDL.

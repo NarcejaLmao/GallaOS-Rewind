@@ -67,5 +67,6 @@ int main(int argc, char **argv)
 		ioctl(fb_fd, FBIOPUT_VSCREENINFO, &v);
 	}
 	ioctl(fb_fd, FBIOBLANK, FB_BLANK_UNBLANK);
+	splash_mark(SPLASH_STAMP);
 	return 0;
 }

@@ -711,6 +711,7 @@ int main(void)
 	}
 	if (ui_init()) { fprintf(stderr, "xenon-ui: %s\n", SDL_GetError()); return 1; }
 	if (tty >= 0) ioctl(tty, KDSETMODE, KD_GRAPHICS);     /* keep console text off our screen */
+	splash_wait(SPLASH_STAMP);
 
 	Uint32 last = SDL_GetTicks(), rescan = 0;
 	for (;;) {

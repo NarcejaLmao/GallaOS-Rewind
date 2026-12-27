@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 
 /* 320x240 logical canvas: exactly 3x on the Pocket 1's 960x720 (4:3) screen */
@@ -81,6 +82,40 @@ fail:
 	if (fb_fd >= 0) close(fb_fd);
 	fb_fd = -1;
 	return -1;
+}
+
+/* How long the boot logo has been up, so the launcher does not cover it early. */
+#define SPLASH_STAMP "/tmp/splash.time"
+#define SPLASH_MS    3000
+
+static inline long long mono_ms(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
+}
+
+/* the first logo counts: a later one with a message does not restart the time */
+static inline void splash_mark(const char *path)
+{
+	FILE *f = fopen(path, "wx");
+	if (!f) return;
+	fprintf(f, "%lld\n", mono_ms());
+	fclose(f);
+}
+
+/* sleeps for what is left of SPLASH_MS; no stamp means no logo and no wait */
+static inline void splash_wait(const char *path)
+{
+	long long shown, left;
+	FILE *f = fopen(path, "r");
+	if (!f) return;
+	if (fscanf(f, "%lld", &shown) == 1) {
+		left = shown + SPLASH_MS - mono_ms();
+		if (left > SPLASH_MS) left = SPLASH_MS;
+		if (left > 0) usleep(left * 1000);
+	}
+	fclose(f);
 }
 
 #endif

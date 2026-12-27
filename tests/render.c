@@ -25,6 +25,14 @@ int main(int argc, char **argv)
 	enum { W = 720, H = 960 };
 	static Uint32 fb[W * H];
 	assert(argc == 4 && !ui_init());
+	/* boot logo: stays 3 s from its first showing */
+	const char *stamp = getenv("STAMP");
+	long long t0 = mono_ms();
+	splash_wait(stamp); assert(mono_ms() - t0 < 500);       /* no logo, no wait */
+	splash_mark(stamp); t0 = mono_ms();
+	usleep(1000000); splash_mark(stamp);
+	splash_wait(stamp); assert(mono_ms() - t0 >= 2990 && mono_ms() - t0 < 3500);
+	t0 = mono_ms(); splash_wait(stamp); assert(mono_ms() - t0 < 500);
 	fb_w = W; fb_h = H; fb_stride = W * 4; fb_len = sizeof(fb);
 	fb_map = (Uint8 *)fb; fb_shadow = malloc(sizeof(fb)); rot = ROT_CCW;
 	batt_pct = 80;
