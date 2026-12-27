@@ -13,7 +13,7 @@ card=$(sed -n 's/^ *\([0-9][0-9]*\) *\[rk817.*/\1/p' /proc/asound/cards 2>/dev/n
 if [ -n "$card" ]; then
 	amixer -q -c "$card" cset name='Playback Mux' HP
 	amixer -q -c "$card" cset name='Internal Speakers Switch' on
-	amixer -q -c "$card" sset Master 70% unmute
+	/bin/sh /usr/bin/volume apply
 	printf 'audio_device = "plughw:%s,0"\n' "$card" >/tmp/audio.cfg
 	append="$append|/tmp/audio.cfg"
 fi

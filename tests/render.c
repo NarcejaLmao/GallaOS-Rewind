@@ -54,6 +54,9 @@ int main(int argc, char **argv)
 				assert(!run_game() && SDL_GetTicks() - t0 < 5000);
 			}
 			quit_held = menu_start_held; assert(!menu_start_held());
+			assert(code_to_action(KEY_VOLUMEUP) == A_VOLUP && code_to_action(KEY_VOLUMEDOWN) == A_VOLDOWN);
+			volume_cmd = "true";
+			assert(volume_key(A_VOLUP) && volume_key(A_VOLDOWN) && !volume_key(A_OK));
 			launch = 0;
 			present();
 			draw_frame(1 / 30.f, 2.f, 2000);

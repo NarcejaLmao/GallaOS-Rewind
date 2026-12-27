@@ -1,0 +1,16 @@
+#!/bin/sh
+# usage: volume up|down|apply   Steps or restores the device volume, and keeps it.
+file=${VOLUME_FILE:-/userdata/volume}
+vol=$(cat "$file" 2>/dev/null)
+case $vol in ''|*[!0-9]*) vol=70 ;; esac
+
+case $1 in
+up)   vol=$((vol + 10)) ;;
+down) vol=$((vol - 10)) ;;
+esac
+[ "$vol" -le 100 ] || vol=100
+[ "$vol" -ge 0 ] || vol=0
+[ "$1" = apply ] || echo "$vol" >"$file"
+
+card=$(sed -n 's/^ *\([0-9][0-9]*\) *\[rk817.*/\1/p' "${CARDS:-/proc/asound/cards}" 2>/dev/null | head -n 1)
+[ -z "$card" ] || amixer -q -c "$card" sset Master "$vol%" unmute

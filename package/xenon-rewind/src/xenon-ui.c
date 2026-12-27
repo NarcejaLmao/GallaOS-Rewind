@@ -507,7 +507,7 @@ static void present(void)
 
 /* ---------------------------------------------------------------- input */
 
-enum { A_NONE, A_LEFT, A_RIGHT, A_OK, A_BACK, A_POWER, A_UP, A_DOWN };
+enum { A_NONE, A_LEFT, A_RIGHT, A_OK, A_BACK, A_POWER, A_UP, A_DOWN, A_VOLUP, A_VOLDOWN };
 
 #define MAXIN 16
 static int in_fd[MAXIN], stick_dir[MAXIN], stick_y[MAXIN];
@@ -532,6 +532,8 @@ static int code_to_action(int code)
 	case BTN_EAST:  case BTN_START: case KEY_ENTER: return A_OK;      /* A */
 	case BTN_SOUTH: case KEY_ESC:   return A_BACK;                    /* B */
 	case KEY_POWER: return A_POWER;
+	case KEY_VOLUMEUP:   return A_VOLUP;
+	case KEY_VOLUMEDOWN: return A_VOLDOWN;
 	default: return A_NONE;
 	}
 }
@@ -543,7 +545,9 @@ static int poll_input(void)
 		if (in_fd[i] < 0) continue;
 		ssize_t n;
 		while ((n = read(in_fd[i], &ev, sizeof(ev))) == (ssize_t)sizeof(ev)) {
-			if (ev.type == EV_KEY && ev.value == 1) {
+			/* value 2 is a held key repeating: only volume follows it */
+			if (ev.type == EV_KEY && (ev.value == 1 || (ev.value == 2 &&
+			    (ev.code == KEY_VOLUMEUP || ev.code == KEY_VOLUMEDOWN)))) {
 				int a = code_to_action(ev.code);
 				if (a) return a;
 			} else if (ev.type == EV_ABS && (ev.code == ABS_X || ev.code == ABS_Y)) {          /* analog stick */
@@ -563,9 +567,22 @@ static int poll_input(void)
 	return A_NONE;
 }
 
+static const char *volume_cmd = "/bin/sh /usr/bin/volume";
+
+/* Returns 1 if the action was a volume button. */
+static int volume_key(int a)
+{
+	char cmd[PATH_MAX];
+	if (a != A_VOLUP && a != A_VOLDOWN) return 0;
+	snprintf(cmd, sizeof(cmd), "%s %s", volume_cmd, a == A_VOLUP ? "up" : "down");
+	if (system(cmd)) fprintf(stderr, "xenon-ui: could not run '%s'\n", cmd);
+	return 1;
+}
+
 /* returns 1 when the confirmed power action should run */
 static int handle(int a)
 {
+	if (volume_key(a)) return 0;
 	if (confirm >= 0) {
 		if (a == A_OK) return 1;
 		if (a == A_BACK || a == A_POWER) confirm = -1;
@@ -654,6 +671,9 @@ static int run_game(void)
 			signal_game("-KILL");          /* it is stuck */
 			forced = 2;
 		}
+		/* other buttons belong to the game and are dropped here */
+		for (int a; (a = poll_input());)
+			volume_key(a);
 		SDL_Delay(50);
 	}
 	/* drop presses made during the game, so they do not act on the menu */
