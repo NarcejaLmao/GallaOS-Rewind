@@ -22,11 +22,20 @@ case $1 in
 esac
 X
 stub blkid <<'X'
+all=$*
 off=
 while [ $# -gt 1 ]; do [ "$1" = -O ] && off=$2; shift; done
 if [ -n "$off" ]; then start=$((off / 512)); else start=$(cat "$SYS/${1##*/}/start"); fi
-[ -f "$T/fs.$start" ] || exit 2
-cat "$T/fs.$start"
+if [ -n "$off" ]; then
+	[ -f "$T/fs.$start" ] || exit 2
+	cat "$T/fs.$start"
+	exit 0
+fi
+# like the real one on a partition: table details and success even when blank
+case $all in *value*) [ ! -f "$T/fs.$start" ] || cat "$T/fs.$start" ;;
+*) echo PART_ENTRY_TYPE=0x83
+   [ ! -f "$T/fs.$start" ] || echo "TYPE=$(cat "$T/fs.$start")" ;;
+esac
 X
 for fs in ext4 exfat; do
 	stub mkfs.$fs <<X

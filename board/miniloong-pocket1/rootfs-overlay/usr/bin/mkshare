@@ -40,8 +40,14 @@ name=${card##*/}
 exists() { [ -e "$SYS/${name}p$1" ]; }
 end_of() { echo $(($(cat "$SYS/${name}p$1/start") + $(cat "$SYS/${name}p$1/size"))); }
 fstype() { blkid -p -s TYPE -o value "$@" 2>/dev/null; }
-# blkid returns 2 only when it finds nothing.
-blank() { blkid -p "$1" >/dev/null 2>&1; [ $? -eq 2 ]; }
+# On a real partition blkid -p succeeds even with no filesystem, as it prints the
+# PART_ENTRY_* values, so look for a type. Other errors (8: several signatures)
+# count as not blank.
+blank() {
+	out=$(blkid -p -o export "$1" 2>/dev/null)
+	case $? in 0|2) ;; *) return 1 ;; esac
+	! echo "$out" | grep -qE '^(TYPE|PTTYPE)='
+}
 
 # format <device> <type> <label> <mkfs command...>
 # Formats a blank partition, or on request one that does not hold the right type.
