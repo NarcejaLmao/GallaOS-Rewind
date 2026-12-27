@@ -7,6 +7,17 @@
 
 static int held(void) { return 1; }
 
+static void write_art(const char *name, int w, int h)
+{
+	char p[PATH_MAX];
+	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 24, SDL_PIXELFORMAT_BGR24);
+	assert(s);
+	SDL_FillRect(s, NULL, SDL_MapRGB(s->format, 0, 160, 255));
+	snprintf(p, sizeof(p), "%s/%s", art_dir, name);
+	assert(!SDL_SaveBMP(s, p));
+	SDL_FreeSurface(s);
+}
+
 static void dump(const char *path, const Uint32 *fb, int W, int H)
 {
 	FILE *f = fopen(path, "wb");
@@ -48,7 +59,14 @@ int main(int argc, char **argv)
 			rom_dir = getenv("ROMS");
 			assert(!handle(A_OK) && page == E_GAMES && !in_list);
 			handle(A_OK); assert(in_list && nroms == 2 && !launch);     /* only roms are listed */
+			/* artwork: none, then named after the file or just the game */
+			art_dir = getenv("ART");
+			load_art(); assert(!art);
+			write_art("another.NES.bmp", 200, 400); drop_art();
+			load_art(); assert(art && art_w == 78 && art_h == ART_H);
+			write_art("Test Game (USA).bmp", 448, 224);
 			handle(A_DOWN); assert(rom_sel == 1);
+			load_art(); assert(art && art_w == ART_W && art_h == 56);
 			handle(A_DOWN); assert(rom_sel == 0);
 			handle(A_UP); assert(rom_sel == 1);
 			handle(A_OK); assert(launch);

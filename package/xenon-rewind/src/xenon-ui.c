@@ -24,6 +24,16 @@
 #include <time.h>
 #include <unistd.h>
 
+/* PNG, JPEG, BMP, GIF and TGA artwork */
+#define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_BMP
+#define STBI_ONLY_GIF
+#define STBI_ONLY_TGA
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+
 #include "xenon-pixel.h"
 #include "xenon-fb.h"
 
@@ -379,6 +389,9 @@ static void draw_main(float dt, Uint32 now)
 
 #define ROM_DIR  "/mnt/share/Roms/NES"
 #define ROWS     13
+#define ART_DIR  "/mnt/share/Artwork/NES"
+#define ART_W    112
+#define ART_H    156
 
 static const char *rom_dir = ROM_DIR;
 static struct dirent **roms;
@@ -386,6 +399,73 @@ static int nroms, rom_sel, rom_top;
 static int in_list;                            /* the NES game list is open */
 static int launch;                             /* start the selected game */
 static int launch_failed;
+
+static const char *art_dir = ART_DIR;
+static SDL_Texture *art;                       /* picture for the game art_for, or NULL */
+static int art_w, art_h, art_for = -1;
+
+static void drop_art(void)
+{
+	if (art) SDL_DestroyTexture(art);
+	art = NULL;
+	art_for = -1;
+}
+
+/* Shrinks (or grows) the picture to fit the art box, averaging so it stays clean. */
+static SDL_Texture *fit_art(const unsigned char *src, int sw, int sh)
+{
+	art_w = ART_W;
+	art_h = (int)((long long)sh * ART_W / sw);
+	if (art_h > ART_H) { art_h = ART_H; art_w = (int)((long long)sw * ART_H / sh); }
+	if (art_w < 1) art_w = 1;
+	if (art_h < 1) art_h = 1;
+	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, art_w, art_h, 32, SDL_PIXELFORMAT_RGBA32);
+	if (!s) return NULL;
+	for (int y = 0; y < art_h; y++)
+		for (int x = 0; x < art_w; x++) {
+			int x0 = x * sw / art_w, x1 = (x + 1) * sw / art_w;
+			int y0 = y * sh / art_h, y1 = (y + 1) * sh / art_h;
+			unsigned long long r = 0, g = 0, b = 0, a = 0, n = 0;
+			if (x1 == x0) x1++;
+			if (y1 == y0) y1++;
+			for (int j = y0; j < y1; j++)
+				for (int i = x0; i < x1; i++, n++) {
+					const unsigned char *p = src + ((size_t)j * sw + i) * 4;
+					r += p[0] * p[3]; g += p[1] * p[3]; b += p[2] * p[3]; a += p[3];
+				}
+			Uint8 *d = (Uint8 *)s->pixels + y * s->pitch + x * 4;
+			d[0] = a ? r / a : 0; d[1] = a ? g / a : 0; d[2] = a ? b / a : 0; d[3] = a / n;
+		}
+	SDL_Texture *t = SDL_CreateTextureFromSurface(ren, s);
+	SDL_FreeSurface(s);
+	if (t) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+	return t;
+}
+
+/* Looks for "Mario.nes.png", then "Mario.png", in each format. */
+static void load_art(void)
+{
+	static const char *const ext[] = { "png", "jpg", "jpeg", "bmp", "gif", "tga" };
+	if (art_for == rom_sel) return;
+	drop_art();
+	art_for = rom_sel;
+	if (!nroms) return;
+	const char *rom = roms[rom_sel]->d_name, *dot = strrchr(rom, '.');
+	for (int whole = 1; whole >= 0; whole--)
+		for (size_t i = 0; i < sizeof(ext) / sizeof(*ext); i++) {
+			char path[PATH_MAX];
+			int w, h, n;
+			snprintf(path, sizeof(path), "%s/%.*s.%s", art_dir,
+				 (int)(whole ? strlen(rom) : (size_t)(dot - rom)), rom, ext[i]);
+			/* a huge picture would use up the memory */
+			if (!stbi_info(path, &w, &h, &n) || (long long)w * h > 4096 * 4096) continue;
+			unsigned char *px = stbi_load(path, &w, &h, &n, 4);
+			if (!px) continue;
+			art = fit_art(px, w, h);
+			stbi_image_free(px);
+			return;
+		}
+}
 
 static int is_rom(const struct dirent *e)
 {
@@ -403,6 +483,7 @@ static int by_name(const struct dirent **a, const struct dirent **b)
 /* read the folder again each time Games is opened */
 static void scan_roms(void)
 {
+	drop_art();                             /* the files may have changed */
 	for (int i = 0; i < nroms; i++) free(roms[i]);
 	free(roms);
 	roms = NULL;
@@ -420,18 +501,18 @@ static void move_rom(int by, int wrap)
 	launch_failed = 0;
 }
 
-static void draw_row(const char *s, int y, int selected)
+static void draw_row(const char *s, int y, int w, int selected)
 {
 	char name[160];
 	const char *dot = strrchr(s, '.');
-	int n = dot && dot != s ? (int)(dot - s) : (int)strlen(s), max = (LW - 3 * MARGIN) / PXF_ADV - 2;
+	int n = dot && dot != s ? (int)(dot - s) : (int)strlen(s), max = (w - MARGIN) / PXF_ADV - 2;
 	snprintf(name, sizeof(name), "%.*s", n, s);
 	if (text_len(name) > max) {                    /* cut on a character boundary */
 		const char *p = name;
 		for (int i = 0; i < max - 2; i++) utf8_next(&p);
 		snprintf(name + (p - name), sizeof(name) - (p - name), "..");
 	}
-	if (selected) pbox(MARGIN, y - 2, LW - 2 * MARGIN, 12, K_RED, K_WHITE);
+	if (selected) pbox(MARGIN, y - 2, w, 12, K_RED, K_WHITE);
 	text(name, 1, K_WHITE, MARGIN + 6, y, T_L, 255);
 }
 
@@ -451,8 +532,15 @@ static void draw_games(void)
 	text("Nintendo Entertainment System", 1, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
 	if (rom_sel < rom_top) rom_top = rom_sel;
 	if (rom_sel >= rom_top + ROWS) rom_top = rom_sel - ROWS + 1;
+	load_art();
+	int w = LW - 2 * MARGIN - (art ? ART_W + MARGIN : 0);
 	for (int i = rom_top; i < nroms && i < rom_top + ROWS; i++)
-		draw_row(roms[i]->d_name, 42 + (i - rom_top) * 12, i == rom_sel);
+		draw_row(roms[i]->d_name, 42 + (i - rom_top) * 12, w, i == rom_sel);
+	if (art) {                                     /* centred beside the list */
+		SDL_Rect d = { LW - MARGIN - ART_W + (ART_W - art_w) / 2, 40 + (ART_H - art_h) / 2, art_w, art_h };
+		pshadow(d.x, d.y, d.w, d.h, 150);
+		SDL_RenderCopy(ren, art, NULL, &d);
+	}
 	if (launch_failed)
 		text("Could not start that game", 1, K_REDL, LW / 2, FOOT_Y - 17, T_C, 255);
 }
