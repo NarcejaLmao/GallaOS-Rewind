@@ -604,7 +604,31 @@ static int handle(int a)
 
 static const char *runner = "/usr/bin/rungame";
 
-/* Blocks until the game is quit. Returns 0 if it ran and ended normally. */
+/* Menu + Start, read as held state so presses are not missed */
+static int menu_start_held(void)
+{
+	int menu = 0, start = 0;
+	for (int i = 0; i < MAXIN; i++) {
+		unsigned char k[KEY_MAX / 8 + 1] = { 0 };
+		if (in_fd[i] < 0 || ioctl(in_fd[i], EVIOCGKEY(sizeof(k)), k) < 0) continue;
+		menu  |= k[BTN_MODE / 8] >> (BTN_MODE % 8) & 1;
+		start |= k[BTN_START / 8] >> (BTN_START % 8) & 1;
+	}
+	return menu && start;
+}
+
+static int (*quit_held)(void) = menu_start_held;
+static const char *game_proc = "retroarch";
+
+/* by name, so that rungame itself lives on to tidy up */
+static void signal_game(const char *sig)
+{
+	char cmd[96];
+	snprintf(cmd, sizeof(cmd), "killall %s %s", sig, game_proc);
+	if (system(cmd)) fprintf(stderr, "xenon-ui: could not run '%s'\n", cmd);
+}
+
+/* Blocks until the game is quit. Returns 0 if it ended normally or was force quit. */
 static int run_game(void)
 {
 	char path[PATH_MAX];
@@ -617,8 +641,21 @@ static int run_game(void)
 		execl("/bin/sh", "sh", runner, path, (char *)NULL);
 		_exit(127);
 	}
-	while (waitpid(pid, &status, 0) < 0)
-		if (errno != EINTR) return -1;
+	int forced = 0;                        /* 1: asked to quit, 2: killed */
+	Uint32 since = 0;
+	pid_t done;
+	while ((done = waitpid(pid, &status, WNOHANG)) != pid) {
+		if (done < 0 && errno != EINTR) return -1;
+		if (!forced && quit_held()) {
+			signal_game("-TERM");          /* lets RetroArch write its save */
+			forced = 1;
+			since = SDL_GetTicks();
+		} else if (forced == 1 && SDL_GetTicks() - since > 2000) {
+			signal_game("-KILL");          /* it is stuck */
+			forced = 2;
+		}
+		SDL_Delay(50);
+	}
 	/* drop presses made during the game, so they do not act on the menu */
 	for (int i = 0; i < MAXIN; i++) {
 		struct input_event ev;
@@ -626,7 +663,7 @@ static int run_game(void)
 		if (in_fd[i] >= 0)
 			while (read(in_fd[i], &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) ;
 	}
-	return WIFEXITED(status) && !WEXITSTATUS(status) ? 0 : -1;
+	return forced || (WIFEXITED(status) && !WEXITSTATUS(status)) ? 0 : -1;
 }
 
 /* ----------------------------------------------------------------- main */

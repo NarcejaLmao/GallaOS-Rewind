@@ -5,6 +5,8 @@
 #undef main
 #include <assert.h>
 
+static int held(void) { return 1; }
+
 static void dump(const char *path, const Uint32 *fb, int W, int H)
 {
 	FILE *f = fopen(path, "wb");
@@ -44,6 +46,14 @@ int main(int argc, char **argv)
 			handle(A_OK); assert(launch);
 			runner = getenv("RUN_OK"); assert(!run_game());
 			runner = getenv("RUN_FAIL"); assert(run_game());
+			/* force quit: a polite game, then one that ignores SIGTERM */
+			quit_held = held; game_proc = "fakearch";
+			for (int i = 0; i < 2; i++) {
+				runner = getenv(i ? "RUN_STUCK" : "RUN_HANG");
+				Uint32 t0 = SDL_GetTicks();
+				assert(!run_game() && SDL_GetTicks() - t0 < 5000);
+			}
+			quit_held = menu_start_held; assert(!menu_start_held());
 			launch = 0;
 			present();
 			draw_frame(1 / 30.f, 2.f, 2000);
