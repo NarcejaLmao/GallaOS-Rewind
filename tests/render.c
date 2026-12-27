@@ -63,10 +63,10 @@ int main(int argc, char **argv)
 			art_dir = getenv("ART");
 			load_art(); assert(!art);
 			write_art("another.NES.bmp", 200, 400); drop_art();
-			load_art(); assert(art && art_w == 78 && art_h == ART_H);
+			load_art(); assert(art && art->w == ART_BOX / 2 && art->h == ART_BOX);
 			write_art("Test Game (USA).bmp", 448, 224);
 			handle(A_DOWN); assert(rom_sel == 1);
-			load_art(); assert(art && art_w == ART_W && art_h == 56);
+			load_art(); assert(art && art->w == ART_BOX && art->h == ART_BOX / 2);
 			handle(A_DOWN); assert(rom_sel == 0);
 			handle(A_UP); assert(rom_sel == 1);
 			handle(A_OK); assert(launch);

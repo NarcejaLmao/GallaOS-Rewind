@@ -293,7 +293,7 @@ static void draw_battery(int xr, int y)
 	text(s, 1, K_WHITE, bx - 4, y, T_R, 255);
 }
 
-static void draw_header(void)
+static void draw_header(const char *title, int big)
 {
 	char tm[32];
 	time_t now = time(NULL);
@@ -301,7 +301,8 @@ static void draw_header(void)
 	localtime_r(&now, &lt);
 	strftime(tm, sizeof(tm), "%I:%M %p", &lt);
 	text(tm, 1, K_WHITE, MARGIN, 6, T_L, 255);
-	text("GallaOS", 2, K_WHITE, LW / 2, 3, T_C | T_BOLD, 255);
+	if (big) text(title, 2, K_WHITE, LW / 2, 3, T_C | T_BOLD, 255);
+	else     text(title, 1, K_WHITE, LW / 2, 6, T_C, 255);
 	draw_battery(LW - MARGIN, 6);
 	rect(0, 19, LW, 1, K_REDM);
 	rect(0, 20, LW, 1, K_BLACK);
@@ -388,10 +389,15 @@ static void draw_main(float dt, Uint32 now)
 /* ---------------------------------------------------------------- games */
 
 #define ROM_DIR  "/mnt/share/Roms/NES"
-#define ROWS     13
+#define LIST_TOP 28
+#define ROW_H    16
+#define ROWS     (176 / ROW_H)
 #define ART_DIR  "/mnt/share/Artwork/NES"
-#define ART_W    112
-#define ART_H    156
+#define COVER    104                           /* cover box, in canvas pixels */
+#define PANEL_W  (COVER + 8)
+#define PANEL_X  (LW - MARGIN - PANEL_W)
+#define ART_SCALE 3                            /* the panel shows 3 pixels per canvas pixel */
+#define ART_BOX  (COVER * ART_SCALE)
 
 static const char *rom_dir = ROM_DIR;
 static struct dirent **roms;
@@ -401,25 +407,24 @@ static int launch;                             /* start the selected game */
 static int launch_failed;
 
 static const char *art_dir = ART_DIR;
-static SDL_Texture *art;                       /* picture for the game art_for, or NULL */
-static int art_w, art_h, art_for = -1;
+static SDL_Surface *art;                       /* full-resolution picture for the game art_for, or NULL */
+static int art_for = -1, art_on;               /* art_on: present() is to lay it over its slot */
 
 static void drop_art(void)
 {
-	if (art) SDL_DestroyTexture(art);
+	SDL_FreeSurface(art);
 	art = NULL;
 	art_for = -1;
 }
 
 /* Shrinks (or grows) the picture to fit the art box, averaging so it stays clean. */
-static SDL_Texture *fit_art(const unsigned char *src, int sw, int sh)
+static SDL_Surface *fit_art(const unsigned char *src, int sw, int sh)
 {
-	art_w = ART_W;
-	art_h = (int)((long long)sh * ART_W / sw);
-	if (art_h > ART_H) { art_h = ART_H; art_w = (int)((long long)sw * ART_H / sh); }
+	int art_w = ART_BOX, art_h = (int)((long long)sh * ART_BOX / sw);
+	if (art_h > ART_BOX) { art_h = ART_BOX; art_w = (int)((long long)sw * ART_BOX / sh); }
 	if (art_w < 1) art_w = 1;
 	if (art_h < 1) art_h = 1;
-	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, art_w, art_h, 32, SDL_PIXELFORMAT_RGBA32);
+	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, art_w, art_h, 32, SDL_PIXELFORMAT_ARGB8888);
 	if (!s) return NULL;
 	for (int y = 0; y < art_h; y++)
 		for (int x = 0; x < art_w; x++) {
@@ -433,13 +438,10 @@ static SDL_Texture *fit_art(const unsigned char *src, int sw, int sh)
 					const unsigned char *p = src + ((size_t)j * sw + i) * 4;
 					r += p[0] * p[3]; g += p[1] * p[3]; b += p[2] * p[3]; a += p[3];
 				}
-			Uint8 *d = (Uint8 *)s->pixels + y * s->pitch + x * 4;
-			d[0] = a ? r / a : 0; d[1] = a ? g / a : 0; d[2] = a ? b / a : 0; d[3] = a / n;
+			Uint32 *d = (Uint32 *)((Uint8 *)s->pixels + y * s->pitch) + x;
+			*d = a ? (Uint32)(a / n) << 24 | (Uint32)(r / a) << 16 | (Uint32)(g / a) << 8 | (Uint32)(b / a) : 0;
 		}
-	SDL_Texture *t = SDL_CreateTextureFromSurface(ren, s);
-	SDL_FreeSurface(s);
-	if (t) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-	return t;
+	return s;
 }
 
 /* Looks for "Mario.nes.png", then "Mario.png", in each format. */
@@ -505,15 +507,51 @@ static void draw_row(const char *s, int y, int w, int selected)
 {
 	char name[160];
 	const char *dot = strrchr(s, '.');
-	int n = dot && dot != s ? (int)(dot - s) : (int)strlen(s), max = (w - MARGIN) / PXF_ADV - 2;
+	int n = dot && dot != s ? (int)(dot - s) : (int)strlen(s), pad = 5;
+	int max = (w - 2 * pad - text_w("NES", 1, 0) - 8 + 1) / PXF_ADV;
 	snprintf(name, sizeof(name), "%.*s", n, s);
 	if (text_len(name) > max) {                    /* cut on a character boundary */
 		const char *p = name;
 		for (int i = 0; i < max - 2; i++) utf8_next(&p);
 		snprintf(name + (p - name), sizeof(name) - (p - name), "..");
 	}
-	if (selected) pbox(MARGIN, y - 2, w, 12, K_RED, K_WHITE);
-	text(name, 1, K_WHITE, MARGIN + 6, y, T_L, 255);
+	if (selected) {
+		pshadow(MARGIN, y, w, ROW_H - 1, 110);
+		pbox(MARGIN, y, w, ROW_H - 1, K_RED, K_REDL);
+	}
+	text(name, 1, selected ? K_WHITE : K_DIM, MARGIN + pad, y + 4, T_L, 255);
+	text("NES", 1, selected ? K_WHITE : K_DIM, MARGIN + w - pad, y + 4, T_R, 255);
+}
+
+/* the framed cover with the game's name and system under it */
+static void draw_preview(void)
+{
+	int px = PANEL_X, py = LIST_TOP + 2, max = PANEL_W / PXF_ADV;
+	load_art();
+	pshadow(px, py, PANEL_W, PANEL_W, 130);
+	pbox(px, py, PANEL_W, PANEL_W, K_PANEL, K_REDL);
+	art_on = art != NULL;
+
+	/* the name on up to two lines */
+	const char *s = roms[rom_sel]->d_name, *dot = strrchr(s, '.');
+	char name[160];
+	int ty = py + PANEL_W + 6;
+	snprintf(name, sizeof(name), "%.*s", dot ? (int)(dot - s) : (int)strlen(s), s);
+	const char *p = name;
+	for (int line = 0; line < 2 && *p; line++, ty += 10) {
+		const char *end = p;
+		for (int i = 0; i < max && *end; i++) utf8_next(&end);
+		if (*end && line == 0) {                       /* break at a space */
+			const char *sp = end;
+			while (sp > p && *sp != ' ') sp--;
+			if (sp > p) end = sp;
+		}
+		char part[160];
+		snprintf(part, sizeof(part), "%.*s", (int)(end - p), p);
+		text(part, 1, K_WHITE, px + PANEL_W / 2, ty, T_C, 255);
+		p = end + (*end == ' ');
+	}
+	text("NES", 1, K_DIM, px + PANEL_W / 2, ty + 3, T_C, 255);
 }
 
 static void draw_games(void)
@@ -529,18 +567,11 @@ static void draw_games(void)
 		text("Nintendo Entertainment System", 1, K_WHITE, LW / 2, 57, T_C, 255);
 		return;
 	}
-	text("Nintendo Entertainment System", 1, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
 	if (rom_sel < rom_top) rom_top = rom_sel;
 	if (rom_sel >= rom_top + ROWS) rom_top = rom_sel - ROWS + 1;
-	load_art();
-	int w = LW - 2 * MARGIN - (art ? ART_W + MARGIN : 0);
 	for (int i = rom_top; i < nroms && i < rom_top + ROWS; i++)
-		draw_row(roms[i]->d_name, 42 + (i - rom_top) * 12, w, i == rom_sel);
-	if (art) {                                     /* centred beside the list */
-		SDL_Rect d = { LW - MARGIN - ART_W + (ART_W - art_w) / 2, 40 + (ART_H - art_h) / 2, art_w, art_h };
-		pshadow(d.x, d.y, d.w, d.h, 150);
-		SDL_RenderCopy(ren, art, NULL, &d);
-	}
+		draw_row(roms[i]->d_name, LIST_TOP + (i - rom_top) * ROW_H, PANEL_X - MARGIN - 8, i == rom_sel);
+	if (nroms) draw_preview();
 	if (launch_failed)
 		text("Could not start that game", 1, K_REDL, LW / 2, FOOT_Y - 17, T_C, 255);
 }
@@ -568,12 +599,15 @@ static void draw_frame(float dt, float t, Uint32 now)
 {
 	static const Hint h[] = { { "A", "Select" } };
 	static const Hint back[] = { { "B", "Back" } };
+	int list = page == E_GAMES && in_list;
+	art_on = 0;
 	draw_background(dt, t);
-	draw_header();
+	draw_header(list ? "NES" : "GallaOS", !list);
 	if (page == E_GAMES) {
 		static const Hint pick[] = { { "A", "Select" }, { "B", "Back" } };
+		static const Hint open[] = { { "A", "Open" }, { "B", "Back" } };
 		draw_games();
-		draw_footer(pick, 2);
+		draw_footer(list ? open : pick, 2);
 	} else if (page >= 0) {
 		draw_page();
 		draw_footer(back, 1);
@@ -586,10 +620,43 @@ static void draw_frame(float dt, float t, Uint32 now)
 
 /* ---------------------------------------------------------- framebuffer */
 
+/* Lays the cover over its slot at the panel's own resolution, turned like the rest. */
+static void overlay_art(void)
+{
+	int uw = (rot & 1) ? fb_h : fb_w, uh = (rot & 1) ? fb_w : fb_h;
+	int sc = uw / LW < uh / LH ? uw / LW : uh / LH;
+	Uint32 *dst = (Uint32 *)fb_shadow;
+	if (sc < 1) return;
+	int aw = art->w * sc / ART_SCALE, ah = art->h * sc / ART_SCALE;
+	int ox = (uw - LW * sc) / 2 + (PANEL_X + 4) * sc + (COVER * sc - aw) / 2;
+	int oy = (uh - LH * sc) / 2 + (LIST_TOP + 6) * sc + (COVER * sc - ah) / 2;
+	for (int y = 0; y < ah; y++) {
+		const Uint32 *row = (const Uint32 *)((const Uint8 *)art->pixels + (y * art->h / ah) * art->pitch);
+		for (int x = 0; x < aw; x++) {
+			Uint32 p = row[x * art->w / aw], a = p >> 24;
+			int ux = ox + x, uy = oy + y, px, py;
+			switch (rot) {
+			case ROT_CW:  px = fb_w - 1 - uy; py = ux;            break;
+			case ROT_180: px = fb_w - 1 - ux; py = fb_h - 1 - uy; break;
+			case ROT_CCW: px = uy;            py = fb_h - 1 - ux; break;
+			default:      px = ux;            py = uy;            break;
+			}
+			Uint32 *out = dst + py * (fb_stride / 4) + px;
+			if (a < 255) {
+				Uint32 o = *out, rb = ((p & 0xff00ff) * a + (o & 0xff00ff) * (255 - a)) >> 8;
+				Uint32 g = ((p & 0x00ff00) * a + (o & 0x00ff00) * (255 - a)) >> 8;
+				p = (rb & 0xff00ff) | (g & 0x00ff00);
+			}
+			*out = p | 0xff000000u;
+		}
+	}
+}
+
 static void present(void)
 {
 	SDL_RenderFlush(ren);
 	blit_scaled(canvas->pixels, canvas->pitch / 4, fb_shadow, fb_w, fb_h, fb_stride / 4, rot);
+	if (art_on && art && confirm < 0) overlay_art();     /* a dialog covers it */
 	memcpy(fb_map, fb_shadow, fb_len);
 }
 
