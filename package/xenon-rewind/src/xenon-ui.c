@@ -613,7 +613,8 @@ static int run_game(void)
 	pid_t pid = fork();
 	if (pid < 0) return -1;
 	if (!pid) {
-		execl(runner, runner, path, (char *)NULL);
+		/* through sh: the script's execute bit is lost in uploads from Windows */
+		execl("/bin/sh", "sh", runner, path, (char *)NULL);
 		_exit(127);
 	}
 	while (waitpid(pid, &status, 0) < 0)
