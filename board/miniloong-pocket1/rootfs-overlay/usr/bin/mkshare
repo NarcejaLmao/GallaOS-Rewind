@@ -17,7 +17,7 @@ TMPB=${TMPB:-/tmp/mkshare-boot}
 LOG=${LOG:-/tmp/mkshare.log}
 DATA_SECTORS=2097152
 
-say() { echo "mkshare: $*"; echo "mkshare: $*" >>"$LOG"; echo "mkshare: $*" >/dev/console 2>/dev/null; }
+say() { echo "mkshare: $*"; echo "mkshare: $*" >>"$LOG"; { echo "mkshare: $*" >/dev/console; } 2>/dev/null; }
 die() { say "$*"; exit 1; }
 
 # Our card is the one whose disk ID matches genimage.cfg. This keeps the internal
