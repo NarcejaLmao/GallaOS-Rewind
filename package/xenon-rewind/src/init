@@ -1,0 +1,20 @@
+#!/bin/sh
+# First program run from the initramfs. Puts up the boot logo before anything
+# else, then hands over to BusyBox init. Replaces Buildroot's own /init.
+
+# devtmpfs does not get automounted for initramfs
+/bin/mount -t devtmpfs devtmpfs /dev
+# the logo needs these: rotation settings, and /tmp for the time it was shown
+/bin/mount -t proc proc /proc
+/bin/mount -t sysfs sysfs /sys
+/bin/mount -t tmpfs tmpfs /tmp
+/usr/bin/splash
+
+# as Buildroot's /init: use devtmpfs's console if possible
+if (exec 0</dev/console) 2>/dev/null; then
+	exec 0</dev/console
+	exec 1>/dev/console
+	exec 2>/dev/console
+fi
+
+exec /sbin/init "$@"

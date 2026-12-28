@@ -13,6 +13,7 @@ endef
 define XENON_REWIND_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/xenon-ui $(TARGET_DIR)/usr/bin/xenon-ui
 	$(INSTALL) -D -m 0755 $(@D)/splash $(TARGET_DIR)/usr/bin/splash
+	$(INSTALL) -D -m 0755 $(@D)/init $(TARGET_DIR)/init
 endef
 
 $(eval $(generic-package))
