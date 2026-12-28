@@ -388,25 +388,36 @@ static void draw_main(float dt, Uint32 now)
 
 /* ---------------------------------------------------------------- games */
 
-#define ROM_DIR  "/mnt/share/Roms/NES"
+#define ROM_ROOT "/mnt/share/Roms"
 #define LIST_TOP 28
 #define ROW_H    16
 #define ROWS     (176 / ROW_H)
-#define ART_DIR  "/mnt/share/Artwork/NES"
+#define ART_ROOT "/mnt/share/Artwork"
 #define COVER    104                           /* cover box, in canvas pixels */
 #define PANEL_W  (COVER + 8)
 #define PANEL_X  (LW - MARGIN - PANEL_W)
 #define ART_SCALE 3                            /* the panel shows 3 pixels per canvas pixel */
 #define ART_BOX  (COVER * ART_SCALE)
 
-static const char *rom_dir = ROM_DIR;
+/* dir is also the system's short name on screen; rungame picks the core by it */
+static const struct { const char *dir, *name, *ext[5]; } SYSTEMS[] = {
+	{ "NES", "Nintendo Entertainment System", { "nes", "unf", "unif", "zip" } },
+	{ "GB",  "Game Boy",                      { "gb", "gbc", "dmg", "zip" } },
+	{ "GBC", "Game Boy Color",                { "gbc", "gb", "zip" } },
+};
+#define NSYS ((int)(sizeof(SYSTEMS) / sizeof(*SYSTEMS)))
+
+static int sys;                                /* the highlighted or open system */
+static int has_games[NSYS];
+static int sys_sel[NSYS];                      /* each system's place in its list */
+static const char *rom_root = ROM_ROOT, *art_root = ART_ROOT;
+static char rom_dir[PATH_MAX], art_dir[PATH_MAX];
 static struct dirent **roms;
 static int nroms, rom_sel, rom_top;
-static int in_list;                            /* the NES game list is open */
+static int in_list;                            /* a system's game list is open */
 static int launch;                             /* start the selected game */
 static int launch_failed;
 
-static const char *art_dir = ART_DIR;
 static SDL_Surface *art;                       /* full-resolution picture for the game art_for, or NULL */
 static int art_for = -1, art_on;               /* art_on: present() is to lay it over its slot */
 
@@ -473,8 +484,9 @@ static int is_rom(const struct dirent *e)
 {
 	const char *dot = strrchr(e->d_name, '.');
 	if (e->d_name[0] == '.' || !dot) return 0;     /* also skips macOS "._" files */
-	return !strcasecmp(dot, ".nes") || !strcasecmp(dot, ".unf") ||
-	       !strcasecmp(dot, ".unif") || !strcasecmp(dot, ".zip");
+	for (int i = 0; i < 5 && SYSTEMS[sys].ext[i]; i++)
+		if (!strcasecmp(dot + 1, SYSTEMS[sys].ext[i])) return 1;
+	return 0;
 }
 
 static int by_name(const struct dirent **a, const struct dirent **b)
@@ -489,9 +501,47 @@ static void scan_roms(void)
 	for (int i = 0; i < nroms; i++) free(roms[i]);
 	free(roms);
 	roms = NULL;
+	snprintf(rom_dir, sizeof(rom_dir), "%s/%s", rom_root, SYSTEMS[sys].dir);
+	snprintf(art_dir, sizeof(art_dir), "%s/%s", art_root, SYSTEMS[sys].dir);
 	nroms = scandir(rom_dir, &roms, is_rom, by_name);
 	if (nroms < 0) { nroms = 0; roms = NULL; }
 	if (rom_sel >= nroms) rom_sel = nroms ? nroms - 1 : 0;
+}
+
+static void select_system(int s)
+{
+	if (s != sys) {
+		sys_sel[sys] = rom_sel;
+		sys = s;
+		rom_sel = sys_sel[s];
+		rom_top = 0;
+	}
+	scan_roms();
+}
+
+/* when Games is opened: find which systems have games and highlight one */
+static void scan_systems(void)
+{
+	int was = sys, first = -1;
+	for (sys = 0; sys < NSYS; sys++) {
+		char dir[PATH_MAX];
+		struct dirent **list = NULL;
+		snprintf(dir, sizeof(dir), "%s/%s", rom_root, SYSTEMS[sys].dir);
+		int n = scandir(dir, &list, is_rom, NULL);
+		has_games[sys] = n > 0;
+		if (n > 0 && first < 0) first = sys;
+		for (int i = 0; i < n; i++) free(list[i]);
+		free(list);
+	}
+	sys = was;
+	select_system(has_games[was] || first < 0 ? was : first);
+}
+
+/* to the next system up or down that has games */
+static void move_system(int by)
+{
+	for (int s = sys + by; s >= 0 && s < NSYS; s += by)
+		if (has_games[s]) { select_system(s); return; }
 }
 
 static void move_rom(int by, int wrap)
@@ -508,7 +558,7 @@ static void draw_row(const char *s, int y, int w, int selected)
 	char name[160];
 	const char *dot = strrchr(s, '.');
 	int n = dot && dot != s ? (int)(dot - s) : (int)strlen(s), pad = 5;
-	int max = (w - 2 * pad - text_w("NES", 1, 0) - 8 + 1) / PXF_ADV;
+	int max = (w - 2 * pad - text_w(SYSTEMS[sys].dir, 1, 0) - 8 + 1) / PXF_ADV;
 	snprintf(name, sizeof(name), "%.*s", n, s);
 	if (text_len(name) > max) {                    /* cut on a character boundary */
 		const char *p = name;
@@ -520,7 +570,7 @@ static void draw_row(const char *s, int y, int w, int selected)
 		pbox(MARGIN, y, w, ROW_H - 1, K_RED, K_REDL);
 	}
 	text(name, 1, selected ? K_WHITE : K_DIM, MARGIN + pad, y + 4, T_L, 255);
-	text("NES", 1, selected ? K_WHITE : K_DIM, MARGIN + w - pad, y + 4, T_R, 255);
+	text(SYSTEMS[sys].dir, 1, selected ? K_WHITE : K_DIM, MARGIN + w - pad, y + 4, T_R, 255);
 }
 
 /* the framed cover with the game's name and system under it */
@@ -551,20 +601,24 @@ static void draw_preview(void)
 		text(part, 1, K_WHITE, px + PANEL_W / 2, ty, T_C, 255);
 		p = end + (*end == ' ');
 	}
-	text("NES", 1, K_DIM, px + PANEL_W / 2, ty + 3, T_C, 255);
+	text(SYSTEMS[sys].dir, 1, K_DIM, px + PANEL_W / 2, ty + 3, T_C, 255);
 }
 
 static void draw_games(void)
 {
 	if (!in_list) {
 		text("Games", 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
-		if (!nroms) {                          /* a system shows only if it has games */
-			text("No games yet", 1, K_DIM, LW / 2, 100, T_C, 255);
-			text("Put NES roms in SHARE:/Roms/NES", 1, K_DIM, LW / 2, 118, T_C, 255);
-			return;
+		int y = 52;                            /* a system shows only if it has games */
+		for (int s = 0; s < NSYS; s++) {
+			if (!has_games[s]) continue;
+			pbox(MARGIN, y, LW - 2 * MARGIN, 18, s == sys ? K_RED : K_PANEL, s == sys ? K_WHITE : K_REDM);
+			text(SYSTEMS[s].name, 1, s == sys ? K_WHITE : K_DIM, LW / 2, y + 5, T_C, 255);
+			y += 22;
 		}
-		pbox(MARGIN, 52, LW - 2 * MARGIN, 18, K_RED, K_WHITE);
-		text("Nintendo Entertainment System", 1, K_WHITE, LW / 2, 57, T_C, 255);
+		if (y == 52) {
+			text("No games yet", 1, K_DIM, LW / 2, 100, T_C, 255);
+			text("Put roms in SHARE:/Roms/NES, GB or GBC", 1, K_DIM, LW / 2, 118, T_C, 255);
+		}
 		return;
 	}
 	if (rom_sel < rom_top) rom_top = rom_sel;
@@ -602,7 +656,7 @@ static void draw_frame(float dt, float t, Uint32 now)
 	int list = page == E_GAMES && in_list;
 	art_on = 0;
 	draw_background(dt, t);
-	draw_header(list ? "NES" : "GallaOS", !list);
+	draw_header(list ? SYSTEMS[sys].dir : "GallaOS", !list);
 	if (page == E_GAMES) {
 		static const Hint pick[] = { { "A", "Select" }, { "B", "Back" } };
 		static const Hint open[] = { { "A", "Open" }, { "B", "Back" } };
@@ -746,6 +800,8 @@ static int handle(int a)
 	if (a == A_POWER) { confirm = sel = E_POWEROFF; return 0; }
 	if (page == E_GAMES) {
 		if (!in_list) {
+			if (a == A_UP)   move_system(-1);
+			if (a == A_DOWN) move_system(1);
 			if (a == A_OK && nroms) { in_list = 1; launch_failed = 0; }
 			if (a == A_BACK) page = -1;
 			return 0;
@@ -765,7 +821,7 @@ static int handle(int a)
 	if (a == A_LEFT)  sel = (sel + NENTRY - 1) % NENTRY;
 	if (a == A_RIGHT) sel = (sel + 1) % NENTRY;
 	if (a == A_OK) {
-		if (sel == E_GAMES) scan_roms();
+		if (sel == E_GAMES) scan_systems();
 		if (sel == E_GAMES || sel == E_SETTINGS) page = sel;
 		else confirm = sel;
 	}

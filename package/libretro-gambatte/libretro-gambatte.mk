@@ -1,0 +1,15 @@
+LIBRETRO_GAMBATTE_VERSION = 5ab5012179b54dd2f8c142f324d3e714c98cecac
+LIBRETRO_GAMBATTE_SITE = $(call github,libretro,gambatte-libretro,$(LIBRETRO_GAMBATTE_VERSION))
+LIBRETRO_GAMBATTE_LICENSE = GPL-2.0
+LIBRETRO_GAMBATTE_LICENSE_FILES = COPYING
+
+define LIBRETRO_GAMBATTE_BUILD_CMDS
+	$(TARGET_CONFIGURE_OPTS) $(MAKE) -C $(@D) -f Makefile.libretro platform=unix
+endef
+
+define LIBRETRO_GAMBATTE_INSTALL_TARGET_CMDS
+	$(INSTALL) -D -m 0755 $(@D)/gambatte_libretro.so \
+		$(TARGET_DIR)/usr/lib/libretro/gambatte_libretro.so
+endef
+
+$(eval $(generic-package))

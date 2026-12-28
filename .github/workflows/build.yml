@@ -31,7 +31,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bc build-essential cpio file libsdl2-dev rsync unzip wget
+            bc build-essential cpio file libsdl2-dev psmisc rsync unzip wget
 
       - name: Test launcher
         run: sh tests/run.sh

@@ -52,15 +52,16 @@ int main(int argc, char **argv)
 		present();
 		dump(argv[s], fb, W, H);
 		if (s == 1) {                                    /* open and close both menus */
-			rom_dir = "/nonexistent";                       /* no games: no system to open */
+			rom_root = "/nonexistent";                       /* no games: no system to open */
 			assert(!handle(A_OK) && page == E_GAMES && !nroms);
 			handle(A_OK); assert(!in_list && !launch);
 			handle(A_BACK);
-			rom_dir = getenv("ROMS");
+			rom_root = getenv("ROMS");
 			assert(!handle(A_OK) && page == E_GAMES && !in_list);
 			handle(A_OK); assert(in_list && nroms == 2 && !launch);     /* only roms are listed */
 			/* artwork: none, then named after the file or just the game */
-			art_dir = getenv("ART");
+			art_root = getenv("ART");
+			scan_roms();                            /* picks up the new art folder */
 			load_art(); assert(!art);
 			write_art("another.NES.bmp", 200, 400); drop_art();
 			load_art(); assert(art && art->w == ART_BOX / 2 && art->h == ART_BOX);
@@ -89,6 +90,12 @@ int main(int argc, char **argv)
 			present();
 			dump(argv[3], fb, W, H);
 			handle(A_BACK); assert(!in_list && page == E_GAMES);
+			/* the other systems: each lists only its own kinds of file */
+			assert(sys == 0 && has_games[1] && has_games[2]);
+			handle(A_DOWN); assert(sys == 1 && nroms == 2 && strstr(rom_dir, "/GB"));
+			handle(A_DOWN); assert(sys == 2 && nroms == 1 && strstr(art_dir, "/GBC"));
+			handle(A_DOWN); assert(sys == 2);
+			handle(A_UP); handle(A_UP); assert(sys == 0 && nroms == 2 && rom_sel == 1);
 			handle(A_BACK); handle(A_RIGHT);
 			assert(!handle(A_OK) && page == E_SETTINGS);
 			handle(A_BACK); handle(A_RIGHT);

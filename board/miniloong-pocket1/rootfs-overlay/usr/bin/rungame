@@ -1,11 +1,20 @@
 #!/bin/sh
-# usage: rungame <rom>   Runs an NES game in RetroArch and returns when it is quit.
+# usage: rungame <rom>   Runs an NES, GB or GBC game in RetroArch and returns when it is quit.
 rom=$1
 ud=/userdata
-mkdir -p "$ud/Saves/NES" "$ud/States/NES" "$ud/retroarch/remaps" "$ud/retroarch/config" /mnt/share/BIOS
+# The folder under Roms names the system, which also works for zipped games.
+dir=${rom%/*}
+case ${dir##*/} in
+GB)  sys=GB  core=gambatte ;;
+GBC) sys=GBC core=gambatte ;;
+*)   sys=NES core=mesen ;;
+esac
+mkdir -p "$ud/Saves/$sys" "$ud/States/$sys" "$ud/retroarch/remaps" "$ud/retroarch/config" /mnt/share/BIOS
 cfg=$ud/retroarch/retroarch.cfg
 [ -s "$cfg" ] || cp /etc/retroarch.cfg "$cfg"
-append=/etc/retroarch-fixed.cfg
+printf 'savefile_directory = "%s"\nsavestate_directory = "%s"\n' \
+	"$ud/Saves/$sys" "$ud/States/$sys" >/tmp/system.cfg
+append="/etc/retroarch-fixed.cfg|/tmp/system.cfg"
 
 # The codec starts silent: route it to the headphone output (which also feeds the
 # speaker amplifier) and pick the card by name, as HDMI may be numbered first.
@@ -23,7 +32,7 @@ gov=/sys/devices/system/cpu/cpufreq/policy0/scaling_governor
 old=$(cat "$gov" 2>/dev/null)
 [ -z "$old" ] || echo performance >"$gov"
 
-/usr/bin/retroarch -v -c "$cfg" --appendconfig="$append" -L /usr/lib/libretro/mesen_libretro.so "$rom"
+/usr/bin/retroarch -v -c "$cfg" --appendconfig="$append" -L "/usr/lib/libretro/${core}_libretro.so" "$rom"
 status=$?
 [ -z "$old" ] || echo "$old" >"$gov"
 sync

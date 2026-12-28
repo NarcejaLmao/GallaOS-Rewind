@@ -144,5 +144,8 @@ mount "$share" "$MNT" ||
 	die "could not mount SHARE; to erase it, put format-userdata.txt on the boot partition"
 # Without DATA, keep saves on SHARE rather than in RAM.
 [ "$have_data" = 1 ] || mount -o bind "$MNT" "$USERDATA"
-mkdir -p "$MNT/Roms/NES" "$MNT/Artwork/NES" "$MNT/BIOS" "$USERDATA/Saves/NES" "$USERDATA/States/NES"
+mkdir -p "$MNT/BIOS"
+for sys in NES GB GBC; do
+	mkdir -p "$MNT/Roms/$sys" "$MNT/Artwork/$sys" "$USERDATA/Saves/$sys" "$USERDATA/States/$sys"
+done
 sync

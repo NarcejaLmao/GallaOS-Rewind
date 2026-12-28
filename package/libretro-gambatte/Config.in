@@ -1,0 +1,8 @@
+config BR2_PACKAGE_LIBRETRO_GAMBATTE
+	bool "libretro-gambatte"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  Gambatte, a Game Boy and Game Boy Color emulator, as a libretro
+	  core.
+
+	  https://github.com/libretro/gambatte-libretro
