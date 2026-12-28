@@ -430,18 +430,19 @@ static void draw_footer(const Hint *h, int n)
 
 /* ------------------------------------------------------------ main menu */
 
-enum { E_GAMES, E_SETTINGS, E_RESTART, E_POWEROFF, NENTRY };
-static const char *const MAIN_LABEL[NENTRY] = { "Games", "Settings", "Restart", "Power Off" };
-static const char *const MAIN_DESC[NENTRY] = { "Your games", "Device settings", "Restart the device",
+enum { E_GAMES, E_FAVS, E_HISTORY, E_SETTINGS, E_RESTART, E_POWEROFF, NENTRY };
+static const char *const MAIN_LABEL[NENTRY] = { "Games", "Favorites", "History", "Settings", "Restart", "Power Off" };
+static const char *const MAIN_DESC[NENTRY] = { "Your games", "Games you starred", "Recently played",
+					       "Device settings", "Restart the device",
 					       "Power the device off" };
-static const int MAIN_ICON[NENTRY] = { ICON_APPS, ICON_GEAR, ICON_REBOOT, ICON_POWER };
+static const int MAIN_ICON[NENTRY] = { ICON_APPS, ICON_STAR, ICON_HISTORY, ICON_GEAR, ICON_REBOOT, ICON_POWER };
 
 static int sel, confirm = -1;                  /* confirm: entry awaiting a yes/no, or -1 */
 static float main_zoom[NENTRY];
 static int page = -1;                          /* open submenu, or -1 for the main menu */
 
-#define TILE    50
-#define TGAP    8
+#define TILE    44
+#define TGAP    6
 #define GRID_W  (NENTRY * TILE + (NENTRY - 1) * TGAP)
 #define GRID_X  ((LW - GRID_W) / 2)
 #define GRID_Y  64
@@ -461,11 +462,11 @@ static void draw_main(float dt, Uint32 now)
 				pshadow(x, y, TILE, TILE, 150);
 				pbox(x, y, TILE, TILE, K_RED, K_WHITE);
 				rect(x + 3, y + 2, TILE - 6, 1, K_REDL);               /* top gloss */
-				draw_icon(MAIN_ICON[i], x + 9, y + 9 - bob, 2, 0);
+				draw_icon(MAIN_ICON[i], x + 6, y + 6 - bob, 2, 0);
 			} else {
 				pshadow(x, y, TILE, TILE, 90);
 				pbox(x, y, TILE, TILE, K_PANEL, K_REDM);
-				draw_icon(MAIN_ICON[i], x + 9, y + 9, 2, 1);
+				draw_icon(MAIN_ICON[i], x + 6, y + 6, 2, 1);
 			}
 		}
 
@@ -520,6 +521,129 @@ static void drop_art(void)
 	art_for = -1;
 }
 
+/* -------------------------------------------------- favorites and history */
+
+#define KEYLEN 300                             /* "NES/Mario.nes" */
+#define SAVED_MAX 500
+#define HISTORY_MAX 50
+
+typedef struct { const char *path; int max, n; char key[SAVED_MAX][KEYLEN]; } Saved;
+static Saved favs = { .path = "/userdata/favorites.txt", .max = SAVED_MAX };
+static Saved history = { .path = "/userdata/history.txt", .max = HISTORY_MAX };
+static unsigned char list_sys[SAVED_MAX];      /* the system of each game in a saved list */
+
+static int saved_page(void) { return page == E_FAVS || page == E_HISTORY; }
+static int sys_of(int i) { return saved_page() ? list_sys[i] : sys; }
+
+static void load_saved(Saved *s)
+{
+	char line[KEYLEN];
+	FILE *f = fopen(s->path, "r");
+	s->n = 0;
+	if (!f) return;
+	while (s->n < s->max && fgets(line, sizeof(line), f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		if (*line) strcpy(s->key[s->n++], line);
+	}
+	fclose(f);
+}
+
+/* written aside and renamed, so a power cut cannot leave half a list */
+static void write_saved(const Saved *s)
+{
+	char tmp[PATH_MAX];
+	snprintf(tmp, sizeof(tmp), "%s.tmp", s->path);
+	FILE *f = fopen(tmp, "w");
+	int ok = f != NULL;
+	if (f) {
+		for (int i = 0; i < s->n; i++) fprintf(f, "%s\n", s->key[i]);
+		ok = !fflush(f) && !fsync(fileno(f));
+		ok = !fclose(f) && ok;
+	}
+	if (!ok || rename(tmp, s->path)) fprintf(stderr, "xenon-ui: could not save %s\n", s->path);
+}
+
+static int find_saved(const Saved *s, const char *key)
+{
+	for (int i = 0; i < s->n; i++)
+		if (!strcmp(s->key[i], key)) return i;
+	return -1;
+}
+
+static void remove_saved(Saved *s, int i)
+{
+	memmove(s->key[i], s->key[i + 1], (size_t)(--s->n - i) * KEYLEN);
+}
+
+/* to the front; the oldest drops off a full list */
+static void add_saved(Saved *s, const char *key)
+{
+	int i = find_saved(s, key);
+	if (i >= 0) remove_saved(s, i);
+	if (s->n == s->max) s->n--;
+	memmove(s->key[1], s->key[0], (size_t)s->n++ * KEYLEN);
+	snprintf(s->key[0], KEYLEN, "%s", key);
+}
+
+static void game_key(char *key, int i)
+{
+	snprintf(key, KEYLEN, "%s/%s", SYSTEMS[sys_of(i)].dir, roms[i]->d_name);
+}
+
+static void free_roms(void)
+{
+	drop_art();
+	for (int i = 0; i < nroms; i++) free(roms[i]);
+	free(roms);
+	roms = NULL;
+	nroms = 0;
+}
+
+static int by_title(const void *a, const void *b)
+{
+	return strcasecmp(strchr(a, '/') ? strchr(a, '/') + 1 : a, strchr(b, '/') ? strchr(b, '/') + 1 : b);
+}
+
+/* Fills the game list from the open page's file: favorites by name, history newest
+ * first. A game missing from the card is left out, but stays in the file. */
+static void show_saved(void)
+{
+	Saved *s = page == E_FAVS ? &favs : &history;
+	free_roms();
+	load_saved(&favs);                      /* history shows the stars too */
+	load_saved(s);
+	if (page == E_FAVS) qsort(s->key, (size_t)s->n, KEYLEN, by_title);
+	roms = calloc(SAVED_MAX, sizeof(*roms));
+	for (int i = 0; roms && i < s->n; i++) {
+		char path[PATH_MAX];
+		const char *name = strchr(s->key[i], '/');
+		if (!name) continue;
+		int len = (int)(name++ - s->key[i]), in = 0;
+		while (in < NSYS && ((int)strlen(SYSTEMS[in].dir) != len || strncmp(SYSTEMS[in].dir, s->key[i], len))) in++;
+		snprintf(path, sizeof(path), "%s/%s", rom_root, s->key[i]);
+		if (in == NSYS || access(path, F_OK)) continue;
+		struct dirent *e = calloc(1, sizeof(*e));
+		if (!e) break;
+		snprintf(e->d_name, sizeof(e->d_name), "%s", name);
+		list_sys[nroms] = (unsigned char)in;
+		roms[nroms++] = e;
+	}
+	if (rom_sel >= nroms) rom_sel = nroms ? nroms - 1 : 0;
+}
+
+static void toggle_favorite(void)
+{
+	char key[KEYLEN];
+	if (!nroms) return;
+	game_key(key, rom_sel);
+	load_saved(&favs);
+	int i = find_saved(&favs, key);
+	if (i >= 0) remove_saved(&favs, i);
+	else if (favs.n < favs.max) add_saved(&favs, key);
+	write_saved(&favs);
+	if (page == E_FAVS) show_saved();       /* it leaves the list at once */
+}
+
 /* Shrinks (or grows) the picture to fit the art box, averaging so it stays clean. */
 static SDL_Surface *fit_art(const unsigned char *src, int sw, int sh)
 {
@@ -560,7 +684,7 @@ static void load_art(void)
 		for (size_t i = 0; i < sizeof(ext) / sizeof(*ext); i++) {
 			char path[PATH_MAX];
 			int w, h, n;
-			snprintf(path, sizeof(path), "%s/%.*s.%s", art_dir,
+			snprintf(path, sizeof(path), "%s/%s/%.*s.%s", art_root, SYSTEMS[sys_of(rom_sel)].dir,
 				 (int)(whole ? strlen(rom) : (size_t)(dot - rom)), rom, ext[i]);
 			/* a huge picture would use up the memory */
 			if (!stbi_info(path, &w, &h, &n) || (long long)w * h > 4096 * 4096) continue;
@@ -589,10 +713,7 @@ static int by_name(const struct dirent **a, const struct dirent **b)
 /* read the folder again each time Games is opened */
 static void scan_roms(void)
 {
-	drop_art();                             /* the files may have changed */
-	for (int i = 0; i < nroms; i++) free(roms[i]);
-	free(roms);
-	roms = NULL;
+	free_roms();                            /* the files may have changed */
 	snprintf(rom_dir, sizeof(rom_dir), "%s/%s", rom_root, SYSTEMS[sys].dir);
 	snprintf(art_dir, sizeof(art_dir), "%s/%s", art_root, SYSTEMS[sys].dir);
 	nroms = scandir(rom_dir, &roms, is_rom, by_name);
@@ -645,13 +766,16 @@ static void move_rom(int by, int wrap)
 	launch_failed = 0;
 }
 
-static void draw_row(const char *s, int y, int w, int selected)
+static void draw_row(int i, int y, int w, int selected)
 {
-	char name[160];
+	char name[160], key[KEYLEN];
+	const char *s = roms[i]->d_name, *tag = SYSTEMS[sys_of(i)].dir;
+	game_key(key, i);
+	const char *star = page != E_FAVS && find_saved(&favs, key) >= 0 ? "\u2605 " : "";
 	const char *dot = strrchr(s, '.');
 	int n = dot && dot != s ? (int)(dot - s) : (int)strlen(s), pad = 5;
-	int max = (w - 2 * pad - text_w(SYSTEMS[sys].dir, 1, 0) - 8 + 1) / PXF_ADV;
-	snprintf(name, sizeof(name), "%.*s", n, s);
+	int max = (w - 2 * pad - text_w(tag, 1, 0) - 8 + 1) / PXF_ADV;
+	snprintf(name, sizeof(name), "%s%.*s", star, n, s);
 	if (text_len(name) > max) {                    /* cut on a character boundary */
 		const char *p = name;
 		for (int i = 0; i < max - 2; i++) utf8_next(&p);
@@ -662,7 +786,7 @@ static void draw_row(const char *s, int y, int w, int selected)
 		pbox(MARGIN, y, w, ROW_H - 1, K_RED, K_REDL);
 	}
 	text(name, 1, selected ? K_WHITE : K_DIM, MARGIN + pad, y + 4, T_L, 255);
-	text(SYSTEMS[sys].dir, 1, selected ? K_WHITE : K_DIM, MARGIN + w - pad, y + 4, T_R, 255);
+	text(tag, 1, selected ? K_WHITE : K_DIM, MARGIN + w - pad, y + 4, T_R, 255);
 }
 
 /* the framed cover with the game's name and system under it */
@@ -693,12 +817,12 @@ static void draw_preview(void)
 		text(part, 1, K_WHITE, px + PANEL_W / 2, ty, T_C, 255);
 		p = end + (*end == ' ');
 	}
-	text(SYSTEMS[sys].dir, 1, K_DIM, px + PANEL_W / 2, ty + 3, T_C, 255);
+	text(SYSTEMS[sys_of(rom_sel)].dir, 1, K_DIM, px + PANEL_W / 2, ty + 3, T_C, 255);
 }
 
 static void draw_games(void)
 {
-	if (!in_list) {
+	if (!in_list && !saved_page()) {
 		text("Games", 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
 		int y = 52;                            /* a system shows only if it has games */
 		for (int s = 0; s < NSYS; s++) {
@@ -716,8 +840,13 @@ static void draw_games(void)
 	if (rom_sel < rom_top) rom_top = rom_sel;
 	if (rom_sel >= rom_top + ROWS) rom_top = rom_sel - ROWS + 1;
 	for (int i = rom_top; i < nroms && i < rom_top + ROWS; i++)
-		draw_row(roms[i]->d_name, LIST_TOP + (i - rom_top) * ROW_H, PANEL_X - MARGIN - 8, i == rom_sel);
+		draw_row(i, LIST_TOP + (i - rom_top) * ROW_H, PANEL_X - MARGIN - 8, i == rom_sel);
 	if (nroms) draw_preview();
+	else if (page == E_FAVS) {
+		text("No favorites yet", 1, K_DIM, LW / 2, 100, T_C, 255);
+		text("Press Y on a game to add it", 1, K_DIM, LW / 2, 118, T_C, 255);
+	} else if (page == E_HISTORY)
+		text("No games played yet", 1, K_DIM, LW / 2, 100, T_C, 255);
 	if (launch_failed)
 		text("Could not start that game", 1, K_REDL, LW / 2, FOOT_Y - 17, T_C, 255);
 }
@@ -745,15 +874,22 @@ static void draw_frame(float dt, float t, Uint32 now)
 {
 	static const Hint h[] = { { "A", "Select" } };
 	static const Hint back[] = { { "B", "Back" } };
-	int list = page == E_GAMES && in_list;
+	int list = saved_page() || (page == E_GAMES && in_list);
 	art_on = 0;
 	draw_background(dt, t);
-	draw_header(list ? SYSTEMS[sys].dir : "GallaOS", !list);
-	if (page == E_GAMES) {
+	draw_header(saved_page() ? MAIN_LABEL[page] : list ? SYSTEMS[sys].dir : "GallaOS", !list);
+	if (page == E_GAMES || saved_page()) {
 		static const Hint pick[] = { { "A", "Select" }, { "B", "Back" } };
-		static const Hint open[] = { { "A", "Open" }, { "B", "Back" } };
 		draw_games();
-		draw_footer(list ? open : pick, 2);
+		if (!list) draw_footer(pick, 2);
+		else if (!nroms) draw_footer(back, 1);
+		else {
+			char key[KEYLEN];
+			game_key(key, rom_sel);
+			const Hint open[] = { { "A", "Open" }, { "B", "Back" },
+					      { "Y", find_saved(&favs, key) >= 0 ? "Unfavorite" : "Favorite" } };
+			draw_footer(open, 3);
+		}
 	} else if (page >= 0) {
 		draw_page();
 		draw_footer(back, 1);
@@ -808,7 +944,7 @@ static void present(void)
 
 /* ---------------------------------------------------------------- input */
 
-enum { A_NONE, A_LEFT, A_RIGHT, A_OK, A_BACK, A_POWER, A_UP, A_DOWN, A_VOLUP, A_VOLDOWN };
+enum { A_NONE, A_LEFT, A_RIGHT, A_OK, A_BACK, A_POWER, A_UP, A_DOWN, A_VOLUP, A_VOLDOWN, A_FAV };
 
 #define MAXIN 16
 static int in_fd[MAXIN], stick_dir[MAXIN], stick_y[MAXIN];
@@ -832,6 +968,7 @@ static int code_to_action(int code)
 	case BTN_DPAD_RIGHT: case KEY_RIGHT: return A_RIGHT;
 	case BTN_EAST:  case BTN_START: case KEY_ENTER: return A_OK;      /* A */
 	case BTN_SOUTH: case KEY_ESC:   return A_BACK;                    /* B */
+	case BTN_WEST:  return A_FAV;                                     /* Y */
 	case KEY_POWER: return A_POWER;
 	case KEY_VOLUMEUP:   return A_VOLUP;
 	case KEY_VOLUMEDOWN: return A_VOLDOWN;
@@ -890,21 +1027,30 @@ static int handle(int a)
 		return 0;
 	}
 	if (a == A_POWER) { confirm = sel = E_POWEROFF; return 0; }
-	if (page == E_GAMES) {
-		if (!in_list) {
-			if (a == A_UP)   move_system(-1);
-			if (a == A_DOWN) move_system(1);
-			if (a == A_OK && nroms) { in_list = 1; launch_failed = 0; }
-			if (a == A_BACK) page = -1;
-			return 0;
-		}
+	if (saved_page() || (page == E_GAMES && in_list)) {
 		if (a == A_UP)    move_rom(-1, 1);
 		if (a == A_DOWN)  move_rom(1, 1);
 		if (a == A_LEFT)  move_rom(-ROWS, 0);
 		if (a == A_RIGHT) move_rom(ROWS, 0);
 		if (a == A_OK && nroms) launch = 1;
-		if (a == A_BACK)  in_list = 0;
+		if (a == A_FAV)   toggle_favorite();
+		if (a == A_BACK) {
+			if (saved_page()) page = -1;
+			else in_list = 0;
+		}
 		return 0;
+	}
+	if (page == E_GAMES) {
+		if (!in_list) {
+			if (a == A_UP)   move_system(-1);
+			if (a == A_DOWN) move_system(1);
+			if (a == A_OK && nroms) { in_list = 1; launch_failed = 0; }
+			if (a == A_BACK) {
+				sys_sel[sys] = rom_sel;   /* saved lists use rom_sel too */
+				page = -1;
+			}
+			return 0;
+		}
 	}
 	if (page >= 0) {
 		if (a == A_BACK) page = -1;
@@ -913,9 +1059,18 @@ static int handle(int a)
 	if (a == A_LEFT)  sel = (sel + NENTRY - 1) % NENTRY;
 	if (a == A_RIGHT) sel = (sel + 1) % NENTRY;
 	if (a == A_OK) {
-		if (sel == E_GAMES) scan_systems();
-		if (sel == E_GAMES || sel == E_SETTINGS) page = sel;
-		else confirm = sel;
+		if (sel == E_RESTART || sel == E_POWEROFF) { confirm = sel; return 0; }
+		page = sel;
+		if (page == E_SETTINGS) return 0;
+		rom_top = launch_failed = 0;
+		if (page == E_GAMES) {
+			load_saved(&favs);
+			rom_sel = sys_sel[sys];
+			scan_systems();
+		} else {
+			rom_sel = 0;
+			show_saved();
+		}
 	}
 	return 0;
 }
@@ -953,7 +1108,13 @@ static int run_game(void)
 {
 	char path[PATH_MAX];
 	int status;
-	snprintf(path, sizeof(path), "%s/%s", rom_dir, roms[rom_sel]->d_name);
+	/* recorded before the game runs, so it is kept even if the power goes */
+	char key[KEYLEN];
+	game_key(key, rom_sel);
+	load_saved(&history);
+	add_saved(&history, key);
+	write_saved(&history);
+	snprintf(path, sizeof(path), "%s/%s", rom_root, key);
 	pid_t pid = fork();
 	if (pid < 0) return -1;
 	if (!pid) {
@@ -985,6 +1146,10 @@ static int run_game(void)
 		stick_dir[i] = stick_y[i] = 0;
 		if (in_fd[i] >= 0)
 			while (read(in_fd[i], &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) ;
+	}
+	if (page == E_HISTORY) {                 /* the game just played is now first */
+		rom_sel = rom_top = 0;
+		show_saved();
 	}
 	return forced || (WIFEXITED(status) && !WEXITSTATUS(status)) ? 0 : -1;
 }

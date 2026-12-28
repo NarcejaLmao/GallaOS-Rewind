@@ -111,6 +111,9 @@ int main(int argc, char **argv)
 	fb_w = W; fb_h = H; fb_stride = W * 4; fb_len = sizeof(fb);
 	fb_map = (Uint8 *)fb; fb_shadow = malloc(sizeof(fb)); rot = ROT_CCW;
 	test_battery();
+	char fav_path[] = "/tmp/favXXXXXX", hist_path[] = "/tmp/histXXXXXX";
+	close(mkstemp(fav_path)); close(mkstemp(hist_path));
+	favs.path = fav_path; history.path = hist_path;
 	batt_pct = 80;
 	for (int s = 1; s <= 2; s++) {
 		for (int i = 0; i < 60; i++) draw_frame(1 / 30.f, i / 30.f, i * 33);
@@ -161,7 +164,29 @@ int main(int argc, char **argv)
 			handle(A_DOWN); assert(sys == 2 && nroms == 1 && strstr(art_dir, "/GBC"));
 			handle(A_DOWN); assert(sys == 2);
 			handle(A_UP); handle(A_UP); assert(sys == 0 && nroms == 2 && rom_sel == 1);
-			handle(A_BACK); handle(A_RIGHT);
+			handle(A_BACK);
+			/* favorites: Y adds, the list opens it, Y again removes it */
+			assert(code_to_action(BTN_WEST) == A_FAV);
+			handle(A_OK); handle(A_OK); assert(in_list && rom_sel == 1);
+			handle(A_FAV); assert(favs.n == 1 && !strncmp(favs.key[0], "NES/", 4));
+			handle(A_BACK); handle(A_BACK);
+			handle(A_RIGHT); handle(A_OK); assert(page == E_FAVS && nroms == 1);
+			handle(A_OK); assert(launch); launch = 0;
+			draw_frame(1 / 30.f, 2.f, 2000);
+			handle(A_FAV); assert(!nroms && !favs.n);
+			draw_frame(1 / 30.f, 2.f, 2000);
+			handle(A_OK); assert(!launch);
+			/* history: newest first, each game once */
+			handle(A_BACK); handle(A_RIGHT); handle(A_OK);
+			assert(page == E_HISTORY && nroms == 1);        /* played above */
+			handle(A_BACK); sel = E_GAMES; handle(A_OK); handle(A_OK);
+			assert(rom_sel == 1);                           /* place kept */
+			handle(A_DOWN); runner = getenv("RUN_OK"); assert(!run_game());
+			handle(A_BACK); handle(A_BACK); sel = E_HISTORY; handle(A_OK);
+			assert(nroms == 2 && !strcmp(roms[0]->d_name, "another.NES"));
+			handle(A_DOWN); assert(!run_game());
+			assert(rom_sel == 0 && nroms == 2 && !strcmp(roms[1]->d_name, "another.NES"));
+			handle(A_BACK); sel = E_HISTORY; handle(A_RIGHT);
 			assert(!handle(A_OK) && page == E_SETTINGS);
 			handle(A_BACK); handle(A_RIGHT);
 			assert(page == -1 && !handle(A_OK) && confirm == E_RESTART);
