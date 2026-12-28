@@ -31,6 +31,41 @@ static void dump(const char *path, const Uint32 *fb, int W, int H)
 	(void)W;
 }
 
+static void put(const char *dir, const char *attr, const char *val)
+{
+	char p[PATH_MAX];
+	snprintf(p, sizeof(p), "%s/battery/%s", dir, attr);
+	FILE *f = fopen(p, "w");
+	assert(f);
+	fputs(val, f);
+	fclose(f);
+}
+
+static int sample(void) { batt_next = 0; update_battery(0); return batt_pct; }
+
+static void test_battery(void)
+{
+	char dir[] = "/tmp/psXXXXXX", p[PATH_MAX];
+	assert(mkdtemp(dir));
+	snprintf(p, sizeof(p), "%s/battery", dir);
+	assert(!mkdir(p, 0700));
+	power_root = dir;
+	assert(voltage_pct(3000000) == 0 && voltage_pct(3878000) == 50 && voltage_pct(4300000) == 100);
+	put(dir, "type", "Battery\n");
+	put(dir, "status", "Discharging\n");
+	put(dir, "capacity", "12\n");
+	assert(sample() == 12);                 /* no voltage: kernel's figure */
+	put(dir, "voltage_avg", "3787000\n");
+	put(dir, "current_avg", "-1000000\n");  /* 91 mV of sag */
+	assert(sample() == 50);
+	put(dir, "status", "Charging\n");
+	put(dir, "voltage_avg", "4300000\n");
+	put(dir, "current_avg", "500000\n");
+	assert(sample() == 99 && batt_chg);
+	put(dir, "status", "Full\n");
+	assert(sample() == 100 && !batt_chg);
+}
+
 int main(int argc, char **argv)
 {
 	enum { W = 720, H = 960 };
@@ -46,6 +81,7 @@ int main(int argc, char **argv)
 	t0 = mono_ms(); splash_wait(stamp); assert(mono_ms() - t0 < 500);
 	fb_w = W; fb_h = H; fb_stride = W * 4; fb_len = sizeof(fb);
 	fb_map = (Uint8 *)fb; fb_shadow = malloc(sizeof(fb)); rot = ROT_CCW;
+	test_battery();
 	batt_pct = 80;
 	for (int s = 1; s <= 2; s++) {
 		for (int i = 0; i < 60; i++) draw_frame(1 / 30.f, i / 30.f, i * 33);

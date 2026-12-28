@@ -253,24 +253,63 @@ static void draw_background(float dt, float t)
 
 static int batt_pct = -1, batt_chg;
 static Uint32 batt_next;
+static int batt_uv = -1;                  /* smoothed resting voltage */
+static const char *power_root = "/sys/class/power_supply";
+
+/* The RK817's own percentage (its "capacity" file) comes from a charge counter
+ * that drifts, so work it out from the voltage instead. The table and internal
+ * resistance are the battery node of rk3566-miniloong.dts. */
+#define BATT_MILLIOHM 91
+static int voltage_pct(int uv)
+{
+	/* millivolts at 0, 5, 10 ... 100 percent */
+	static const int mv[] = { 3400, 3553, 3621, 3688, 3735, 3768, 3801, 3826, 3843, 3857, 3878,
+		3904, 3934, 3972, 4006, 4020, 4030, 4044, 4059, 4083, 4138 };
+	int i = 1, n = (int)(sizeof(mv) / sizeof(mv[0])), v = uv / 1000;
+	if (v <= mv[0]) return 0;
+	if (v >= mv[n - 1]) return 100;
+	while (v > mv[i]) i++;
+	return 5 * (i - 1) + 5 * (v - mv[i - 1]) / (mv[i] - mv[i - 1]);
+}
+
+static int read_supply(const char *name, const char *attr, char *v, size_t n)
+{
+	char p[PATH_MAX];
+	snprintf(p, sizeof(p), "%s/%s/%s", power_root, name, attr);
+	return read_file(p, v, n);
+}
 
 static void update_battery(Uint32 now)
 {
 	if (now < batt_next) return;
 	batt_next = now + 5000;
-	DIR *d = opendir("/sys/class/power_supply");
+	DIR *d = opendir(power_root);
 	struct dirent *e;
+	int was_chg = batt_chg;
 	batt_pct = -1; batt_chg = 0;
 	if (!d) return;
 	while ((e = readdir(d))) {
-		char p[PATH_MAX], v[64];
+		char v[64], c[64];
+		int full = 0;
 		if (e->d_name[0] == '.') continue;
-		snprintf(p, sizeof(p), "/sys/class/power_supply/%s/type", e->d_name);
-		if (read_file(p, v, sizeof(v)) || strncmp(v, "Battery", 7)) continue;
-		snprintf(p, sizeof(p), "/sys/class/power_supply/%s/capacity", e->d_name);
-		if (!read_file(p, v, sizeof(v))) batt_pct = atoi(v);
-		snprintf(p, sizeof(p), "/sys/class/power_supply/%s/status", e->d_name);
-		if (!read_file(p, v, sizeof(v))) batt_chg = !strncmp(v, "Charging", 8);
+		if (read_supply(e->d_name, "type", v, sizeof(v)) || strncmp(v, "Battery", 7)) continue;
+		if (!read_supply(e->d_name, "status", v, sizeof(v))) {
+			batt_chg = !strncmp(v, "Charging", 8);
+			full = !strncmp(v, "Full", 4);
+		}
+		/* plugging or unplugging moves the voltage at once: start over */
+		if (batt_chg != was_chg) batt_uv = -1;
+		if (!read_supply(e->d_name, "voltage_avg", v, sizeof(v)) &&
+		    !read_supply(e->d_name, "current_avg", c, sizeof(c)) && atoi(v) > 2700000) {
+			/* current is negative when discharging: undo the sag under load */
+			int uv = atoi(v) - (int)((long long)atoi(c) * BATT_MILLIOHM / 1000);
+			batt_uv = batt_uv < 0 ? uv : (int)((3LL * batt_uv + uv) / 4);
+			batt_pct = voltage_pct(batt_uv);
+			if (batt_chg) batt_pct = clampi(batt_pct, 0, 99);
+		} else if (!read_supply(e->d_name, "capacity", v, sizeof(v))) {
+			batt_pct = clampi(atoi(v), 0, 100);
+		}
+		if (full) batt_pct = 100;
 		break;
 	}
 	closedir(d);
