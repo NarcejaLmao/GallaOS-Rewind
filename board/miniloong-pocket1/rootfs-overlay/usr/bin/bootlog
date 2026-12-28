@@ -39,6 +39,8 @@ report() {
 	echo "--- card setup"
 	cat /tmp/mkshare.log
 	[ -z "$dev" ] || { sfdisk -d "${dev%p1}"; blkid -p "${dev%p1}"p*; }
+	echo "--- battery"
+	grep . /sys/class/power_supply/*/uevent
 	echo "--- launcher"
 	cat /tmp/xenon.log
 	echo "--- kernel"
