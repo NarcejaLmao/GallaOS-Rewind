@@ -48,7 +48,8 @@ typedef struct { Uint8 r, g, b; } Col;
 static const Col K_BLACK = { 8, 0, 3 }, K_WHITE = { 255, 244, 244 }, K_DIM = { 216, 168, 172 },
 	K_RED = { 232, 40, 52 }, K_REDL = { 255, 112, 120 }, K_REDM = { 150, 18, 32 },
 	K_PANEL = { 44, 6, 14 },
-	K_SHADE = { 24, 0, 6 };
+	K_SHADE = { 24, 0, 6 },
+	K_GREEN = { 72, 208, 96 }, K_BOLT = { 255, 212, 48 };
 static Col tint(Col c) { return c; }
 
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -252,8 +253,10 @@ static void draw_background(float dt, float t)
 }
 
 static int batt_pct = -1, batt_chg;
-static Uint32 batt_next;
+static Uint32 batt_next, batt_time;       /* next status poll, last percentage */
 static int batt_uv = -1;                  /* smoothed resting voltage */
+static long long batt_anchor_uah = -1;    /* charge counter and percentage */
+static int batt_anchor_pct;               /* when charging began */
 static const char *power_root = "/sys/class/power_supply";
 
 /* The RK817's own percentage (its "capacity" file) comes from a charge counter
@@ -279,55 +282,105 @@ static int read_supply(const char *name, const char *attr, char *v, size_t n)
 	return read_file(p, v, n);
 }
 
+static long long supply_num(const char *name, const char *attr, long long def)
+{
+	char v[64];
+	return read_supply(name, attr, v, sizeof(v)) ? def : atoll(v);
+}
+
+/* Percentage from the voltage, or the kernel's figure if there is none. */
+static int estimate_pct(const char *name)
+{
+	long long u = supply_num(name, "voltage_avg", 0);
+	long long c = supply_num(name, "current_avg", LLONG_MIN);
+	if (u > 2700000 && c != LLONG_MIN) {
+		/* current is negative when discharging: undo the sag under load */
+		int uv = (int)(u - c * BATT_MILLIOHM / 1000);
+		batt_uv = batt_uv < 0 ? uv : (int)((3LL * batt_uv + uv) / 4);
+		return voltage_pct(batt_uv);
+	}
+	int pct = (int)supply_num(name, "capacity", -1);
+	return pct < 0 ? -1 : clampi(pct, 0, 100);
+}
+
+/* The plug state is polled twice a second so the icon reacts at once. The
+ * percentage is sampled every 5 s and moves 1% at a time, never down while
+ * charging. While charging the voltage reads far too high, so count up from
+ * where charging began with the charge counter (its changes are good even
+ * when its total has drifted). */
 static void update_battery(Uint32 now)
 {
 	if (now < batt_next) return;
-	batt_next = now + 5000;
+	batt_next = now + 500;
+	char bat[NAME_MAX + 1] = "", v[64] = "";
+	int plugged = 0;
 	DIR *d = opendir(power_root);
 	struct dirent *e;
-	int was_chg = batt_chg;
-	batt_pct = -1; batt_chg = 0;
-	if (!d) return;
-	while ((e = readdir(d))) {
-		char v[64], c[64];
-		int full = 0;
-		if (e->d_name[0] == '.') continue;
-		if (read_supply(e->d_name, "type", v, sizeof(v)) || strncmp(v, "Battery", 7)) continue;
-		if (!read_supply(e->d_name, "status", v, sizeof(v))) {
-			batt_chg = !strncmp(v, "Charging", 8);
-			full = !strncmp(v, "Full", 4);
-		}
-		/* plugging or unplugging moves the voltage at once: start over */
-		if (batt_chg != was_chg) batt_uv = -1;
-		if (!read_supply(e->d_name, "voltage_avg", v, sizeof(v)) &&
-		    !read_supply(e->d_name, "current_avg", c, sizeof(c)) && atoi(v) > 2700000) {
-			/* current is negative when discharging: undo the sag under load */
-			int uv = atoi(v) - (int)((long long)atoi(c) * BATT_MILLIOHM / 1000);
-			batt_uv = batt_uv < 0 ? uv : (int)((3LL * batt_uv + uv) / 4);
-			batt_pct = voltage_pct(batt_uv);
-			if (batt_chg) batt_pct = clampi(batt_pct, 0, 99);
-		} else if (!read_supply(e->d_name, "capacity", v, sizeof(v))) {
-			batt_pct = clampi(atoi(v), 0, 100);
-		}
-		if (full) batt_pct = 100;
-		break;
+	while (d && (e = readdir(d))) {
+		char t[64];
+		if (e->d_name[0] == '.' || read_supply(e->d_name, "type", t, sizeof(t))) continue;
+		if (!strncmp(t, "Battery", 7)) snprintf(bat, sizeof(bat), "%s", e->d_name);
+		else if (supply_num(e->d_name, "online", 0) > 0) plugged = 1;
 	}
-	closedir(d);
+	if (d) closedir(d);
+	if (!*bat) { batt_pct = -1; batt_chg = 0; return; }
+	if (read_supply(bat, "status", v, sizeof(v))) v[0] = 0;
+	int full = !strncmp(v, "Full", 4);
+	int chg = !full && (!strncmp(v, "Charging", 8) ||
+	                    (plugged && supply_num(bat, "current_avg", 0) > 0));
+	int changed = chg != batt_chg;
+	batt_chg = chg;
+	if (full) { batt_pct = 100; batt_time = now; return; }
+	if (!changed && batt_pct >= 0 && now - batt_time < 5000) return;
+
+	/* after a game the old figure is stale: jump straight to the new one */
+	int stale = batt_pct < 0 || now - batt_time > 30000;
+	batt_time = now;
+	/* plugging or unplugging moves the voltage at once: start over */
+	if (changed || stale) batt_uv = -1;
+	int target = estimate_pct(bat);
+	if (target < 0) { batt_pct = -1; return; }
+	if (chg) {
+		long long uah = supply_num(bat, "charge_now", -1);
+		long long design = supply_num(bat, "charge_full_design", 0);
+		if (changed) {
+			batt_anchor_uah = uah;
+			batt_anchor_pct = batt_pct >= 0 ? batt_pct : target;
+		}
+		if (uah >= 0 && batt_anchor_uah >= 0 && design > 0)
+			target = batt_anchor_pct + (int)((uah - batt_anchor_uah) * 100 / design);
+		if (batt_pct >= 0 && target < batt_pct) target = batt_pct;
+		target = clampi(target, 0, 99);
+	} else if (batt_pct >= 0 && target > batt_pct && target - batt_pct < 8) {
+		target = batt_pct;          /* noise: don't creep back up */
+	}
+	if (stale) batt_pct = target;
+	else batt_pct += (target > batt_pct) - (target < batt_pct);
 }
 
 static void draw_battery(int xr, int y)
 {
+	/* lightning bolt drawn over the icon, one row per entry: x offset, width */
+	static const signed char bolt[][2] = {
+		{ 3, 2 }, { 2, 2 }, { 1, 2 }, { 0, 3 }, { 0, 5 }, { 2, 3 }, { 2, 2 }, { 1, 2 }, { 0, 2 } };
+	enum { ROWS = sizeof(bolt) / sizeof(bolt[0]) };
 	char s[16];
 	int bw = 15, bh = 7, bx = xr - bw - 1;
 	if (batt_pct < 0) return;
-	Col fill = batt_pct <= 15 && !batt_chg ? K_REDL : K_WHITE;
+	Col fill = batt_chg ? K_GREEN : batt_pct <= 15 ? K_REDL : K_WHITE;
 	rect(bx, y, bw, 1, K_WHITE);
 	rect(bx, y + bh - 1, bw, 1, K_WHITE);
 	rect(bx, y, 1, bh, K_WHITE);
 	rect(bx + bw - 1, y, 1, bh, K_WHITE);
 	rect(bx + bw, y + 2, 1, 3, K_WHITE);
 	rect(bx + 2, y + 2, clampi((bw - 4) * batt_pct / 100, 1, bw - 4), bh - 4, fill);
-	if (batt_chg) { rect(bx + 6, y + 1, 1, 2, K_RED); rect(bx + 5, y + 3, 3, 1, K_RED); rect(bx + 7, y + 4, 1, 2, K_RED); }
+	if (batt_chg) {
+		int cx = bx + 5, cy = y - 1;
+		for (int i = 0; i < ROWS; i++)          /* dark outline first */
+			rect(cx + bolt[i][0] - 1, cy + i - 1, bolt[i][1] + 2, 3, K_BLACK);
+		for (int i = 0; i < ROWS; i++)
+			rect(cx + bolt[i][0], cy + i, bolt[i][1], 1, K_BOLT);
+	}
 	snprintf(s, sizeof(s), "%d%%", batt_pct);
 	text(s, 1, K_WHITE, bx - 4, y, T_R, 255);
 }
