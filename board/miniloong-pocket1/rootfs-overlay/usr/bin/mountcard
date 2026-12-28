@@ -1,5 +1,5 @@
 #!/bin/sh
-# Mounts the card's boot partition on /mnt/card (games and boot.log live there).
+# Mounts the card's boot partition on /mnt/card (games live there).
 mkdir -p /mnt/card
 for try in 1 2 3 4 5; do
 	for dev in /dev/mmcblk*p1; do

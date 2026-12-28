@@ -1,12 +1,33 @@
 #!/bin/sh
-# Saves boot.log to the card's boot partition, for when the screen stays dark.
-mkdir -p /tmp/boot
-for dev in /dev/mmcblk*p1; do
-	mount -t vfat -o sync "$dev" /tmp/boot 2>/dev/null || continue
-	[ -f /tmp/boot/rk3566-miniloong.dtb ] && break
-	umount /tmp/boot
+# Saves boot.log to Logs on the SHARE partition, for when the screen stays dark.
+# If SHARE did not mount, it goes to the boot partition (GALLA) instead, as that
+# is when the log is needed most.
+SHARE=${SHARE:-/mnt/share}
+BOOT=${BOOT:-/tmp/boot}
+DEV=${DEV:-/dev}
+MOUNTS=${MOUNTS:-/proc/mounts}
+
+share=0
+grep -q " $SHARE " "$MOUNTS" && mkdir -p "$SHARE/Logs" && share=1
+
+boot=0
+dev=
+mkdir -p "$BOOT"
+for part in "$DEV"/mmcblk*p1; do
+	mount -t vfat -o sync "$part" "$BOOT" 2>/dev/null || continue
+	if [ -f "$BOOT/rk3566-miniloong.dtb" ]; then boot=1 dev=$part; break; fi
+	umount "$BOOT"
 done
-[ -f /tmp/boot/rk3566-miniloong.dtb ] || exit 0
+
+if [ "$share" = 1 ]; then
+	log=$SHARE/Logs/boot.log
+	# bring over a log left on GALLA by an earlier build or a failed boot
+	[ "$boot" = 0 ] || [ ! -f "$BOOT/boot.log" ] || mv -f "$BOOT/boot.log" "$SHARE/Logs/boot-galla.log"
+elif [ "$boot" = 1 ]; then
+	log=$BOOT/boot.log
+else
+	exit 0
+fi
 
 report() {
 	echo "===== $1"
@@ -17,16 +38,16 @@ report() {
 	ps
 	echo "--- card setup"
 	cat /tmp/mkshare.log
-	sfdisk -d "${dev%p1}"
-	blkid -p "${dev%p1}"p*
+	[ -z "$dev" ] || { sfdisk -d "${dev%p1}"; blkid -p "${dev%p1}"p*; }
 	echo "--- launcher"
 	cat /tmp/xenon.log
 	echo "--- kernel"
 	dmesg
 }
 
-report start > /tmp/boot/boot.log 2>&1
+report start >"$log" 2>&1
 sync
 sleep 15
-report "after 15 s" >> /tmp/boot/boot.log 2>&1
-umount /tmp/boot
+report "after 15 s" >>"$log" 2>&1
+sync
+[ "$boot" = 0 ] || umount "$BOOT"
