@@ -1,0 +1,10 @@
+#!/bin/sh
+# Copies the launcher and kernel logs to Logs on the SHARE partition. Run after
+# each game and at shutdown.
+SHARE=${SHARE:-/mnt/share}
+LAUNCHER_LOG=${LAUNCHER_LOG:-/tmp/xenon.log}
+
+grep -q " $SHARE " "${MOUNTS:-/proc/mounts}" && mkdir -p "$SHARE/Logs" || exit 0
+[ ! -f "$LAUNCHER_LOG" ] || cp "$LAUNCHER_LOG" "$SHARE/Logs/launcher.log"
+dmesg >"$SHARE/Logs/kernel.log"
+sync

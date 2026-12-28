@@ -1,7 +1,8 @@
 #!/bin/sh
 # usage: rungame <rom>   Runs an NES, GB or GBC game in RetroArch and returns when it is quit.
 rom=$1
-ud=/userdata
+ud=${USERDATA:-/userdata}
+SHARE=${SHARE:-/mnt/share}
 # The folder under Roms names the system, which also works for zipped games.
 dir=${rom%/*}
 case ${dir##*/} in
@@ -9,7 +10,7 @@ GB)  sys=GB  core=gambatte ;;
 GBC) sys=GBC core=gambatte ;;
 *)   sys=NES core=mesen ;;
 esac
-mkdir -p "$ud/Saves/$sys" "$ud/States/$sys" "$ud/retroarch/remaps" "$ud/retroarch/config" /mnt/share/BIOS
+mkdir -p "$ud/Saves/$sys" "$ud/States/$sys" "$ud/retroarch/remaps" "$ud/retroarch/config" "$SHARE/BIOS"
 cfg=$ud/retroarch/retroarch.cfg
 [ -s "$cfg" ] || cp /etc/retroarch.cfg "$cfg"
 printf 'savefile_directory = "%s"\nsavestate_directory = "%s"\n' \
@@ -28,12 +29,22 @@ if [ -n "$card" ]; then
 fi
 
 # Full CPU speed while a game runs, then back to what it was.
-gov=/sys/devices/system/cpu/cpufreq/policy0/scaling_governor
+gov=${GOV:-/sys/devices/system/cpu/cpufreq/policy0/scaling_governor}
 old=$(cat "$gov" 2>/dev/null)
 [ -z "$old" ] || echo performance >"$gov"
 
-/usr/bin/retroarch -v -c "$cfg" --appendconfig="$append" -L "/usr/lib/libretro/${core}_libretro.so" "$rom"
+# RetroArch's log goes to Logs on SHARE, keeping the one from the game before.
+# Without SHARE it stays in /tmp.
+logs=/tmp
+grep -q " $SHARE " "${MOUNTS:-/proc/mounts}" && mkdir -p "$SHARE/Logs" && logs=$SHARE/Logs
+log=$logs/retroarch.log
+[ ! -f "$log" ] || mv -f "$log" "$logs/retroarch.prev.log"
+echo "rungame: $core $rom" >"$log"
+
+"${RETROARCH:-/usr/bin/retroarch}" -v -c "$cfg" --appendconfig="$append" -L "/usr/lib/libretro/${core}_libretro.so" "$rom" >>"$log" 2>&1
 status=$?
+echo "rungame: retroarch exit status $status" >>"$log"
 [ -z "$old" ] || echo "$old" >"$gov"
+/bin/sh "${SAVELOGS:-/usr/bin/savelogs}"
 sync
 exit $status

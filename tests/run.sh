@@ -26,3 +26,4 @@ gcc -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-unu
 sh ./mkshare.sh
 sh ./volume.sh
 sh ./bootlog.sh
+sh ./logs.sh
