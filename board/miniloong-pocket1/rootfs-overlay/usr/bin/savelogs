@@ -7,4 +7,12 @@ LAUNCHER_LOG=${LAUNCHER_LOG:-/tmp/xenon.log}
 grep -q " $SHARE " "${MOUNTS:-/proc/mounts}" && mkdir -p "$SHARE/Logs" || exit 0
 [ ! -f "$LAUNCHER_LOG" ] || cp "$LAUNCHER_LOG" "$SHARE/Logs/launcher.log"
 dmesg >"$SHARE/Logs/kernel.log"
+# the buttons and sound cards the kernel found, and every mixer setting
+{
+	cat /proc/bus/input/devices /proc/asound/cards
+	for c in /proc/asound/card[0-9]*; do
+		echo "--- mixer ${c##*card}"
+		amixer -c "${c##*card}" contents
+	done
+} >"$SHARE/Logs/devices.log" 2>&1
 sync

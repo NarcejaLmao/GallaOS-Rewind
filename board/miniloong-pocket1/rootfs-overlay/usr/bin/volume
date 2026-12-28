@@ -13,4 +13,10 @@ esac
 [ "$1" = apply ] || echo "$vol" >"$file"
 
 card=$(sed -n 's/^ *\([0-9][0-9]*\) *\[rk817.*/\1/p' "${CARDS:-/proc/asound/cards}" 2>/dev/null | head -n 1)
-[ -z "$card" ] || amixer -q -c "$card" sset Master "$vol%" unmute
+# stderr ends up in launcher.log: what was asked, and what the mixer then says
+echo "volume $1: $vol%, card ${card:-not found}" >&2
+[ -n "$card" ] || exit 0
+amixer -q -c "$card" sset Master "$vol%" unmute
+status=$?
+amixer -c "$card" sget Master >&2
+exit $status

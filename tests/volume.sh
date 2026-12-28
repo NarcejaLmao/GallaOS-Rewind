@@ -6,7 +6,7 @@ script=$PWD/../board/miniloong-pocket1/rootfs-overlay/usr/bin/volume
 T=$(mktemp -d)
 export T VOLUME_FILE="$T/volume" CARDS="$T/cards"
 echo ' 1 [rk817ext       ]: simple-card' > "$CARDS"
-printf '#!/bin/sh\necho "$*" >"$T/mixer"\n' > "$T/amixer"
+printf '#!/bin/sh\ncase "$*" in *sset*) echo "$*" >"$T/mixer" ;; esac\n' > "$T/amixer"
 chmod +x "$T/amixer"
 check() {
 	PATH="$T:$PATH" sh "$script" "$1"
