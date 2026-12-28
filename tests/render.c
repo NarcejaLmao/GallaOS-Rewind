@@ -151,6 +151,8 @@ int main(int argc, char **argv)
 			quit_held = menu_start_held; assert(!menu_start_held());
 			assert(code_to_action(KEY_VOLUMEUP) == A_VOLUP && code_to_action(KEY_VOLUMEDOWN) == A_VOLDOWN);
 			volume_cmd = "true";
+			assert(with_menu(BTN_DPAD_UP, 1) == KEY_VOLUMEUP && with_menu(BTN_DPAD_DOWN, 1) == KEY_VOLUMEDOWN);
+			assert(with_menu(BTN_DPAD_UP, 0) == BTN_DPAD_UP && with_menu(BTN_START, 1) == BTN_START);
 			assert(volume_key(A_VOLUP) && volume_key(A_VOLDOWN) && !volume_key(A_OK));
 			launch = 0;
 			present();

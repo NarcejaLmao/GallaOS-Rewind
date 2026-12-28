@@ -10,6 +10,8 @@ dmesg >"$SHARE/Logs/kernel.log"
 # the buttons and sound cards the kernel found, and every mixer setting
 {
 	cat /proc/bus/input/devices /proc/asound/cards
+	# the counts for VOLUMEUP and VOLUMEDOWN rise when the buttons reach the kernel
+	cat /proc/interrupts
 	for c in /proc/asound/card[0-9]*; do
 		echo "--- mixer ${c##*card}"
 		amixer -c "${c##*card}" contents

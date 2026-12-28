@@ -976,6 +976,20 @@ static int code_to_action(int code)
 	}
 }
 
+/* Menu held turns d-pad up and down into the volume buttons */
+static int with_menu(int code, int menu)
+{
+	if (menu && code == BTN_DPAD_UP)   return KEY_VOLUMEUP;
+	if (menu && code == BTN_DPAD_DOWN) return KEY_VOLUMEDOWN;
+	return code;
+}
+
+static int menu_down(int fd)
+{
+	unsigned char k[KEY_MAX / 8 + 1] = { 0 };
+	return ioctl(fd, EVIOCGKEY(sizeof(k)), k) >= 0 && (k[BTN_MODE / 8] >> (BTN_MODE % 8) & 1);
+}
+
 static int poll_input(void)
 {
 	struct input_event ev;
@@ -986,7 +1000,10 @@ static int poll_input(void)
 			/* value 2 is a held key repeating: only volume follows it */
 			if (ev.type == EV_KEY && (ev.value == 1 || (ev.value == 2 &&
 			    (ev.code == KEY_VOLUMEUP || ev.code == KEY_VOLUMEDOWN)))) {
-				int a = code_to_action(ev.code);
+				/* volume and power presses go to launcher.log */
+				if (ev.value == 1 && ev.code < BTN_MISC)
+					fprintf(stderr, "xenon-ui: key %d from event%d\n", ev.code, i);
+				int a = code_to_action(with_menu(ev.code, menu_down(in_fd[i])));
 				if (a) return a;
 			} else if (ev.type == EV_ABS && (ev.code == ABS_X || ev.code == ABS_Y)) {          /* analog stick */
 				struct input_absinfo ai;
