@@ -1,21 +1,17 @@
 #!/bin/sh
-# Sets up and mounts the card's partitions after the boot partition:
-#   p2  DATA   ext4, 1 GiB, mounted on /userdata (saves, states, settings)
-#   p3  SHARE  exFAT, the rest of the card, mounted on /mnt/share (games, BIOS)
+# Sets up and mounts the card's partitions after boot (p1) and system (p2):
+#   p3  DATA   ext4, 512 MiB, mounted on /userdata (saves, states, settings)
+#   p4  SHARE  exFAT, the rest of the card, mounted on /mnt/share (games, BIOS)
 # Never formats a partition that holds a filesystem, so both survive reflashing.
 # If leftovers on a used card block the setup, a file named format-userdata.txt on
 # the boot partition ERASES them. A good ext4 DATA or exFAT SHARE is not touched.
-#
-# A card set up by an earlier build has SHARE where DATA goes. It is kept as it is
-# (p2, with /userdata on it) unless format-userdata.txt is there, which ERASES that
-# SHARE and makes the new layout.
 SYS=${SYS:-/sys/class/block}
 DEV=${DEV:-/dev}
 MNT=${MNT:-/mnt/share}
 USERDATA=${USERDATA:-/userdata}
 TMPB=${TMPB:-/tmp/mkshare-boot}
 LOG=${LOG:-/tmp/mkshare.log}
-DATA_SECTORS=2097152
+DATA_SECTORS=1048576
 
 say() { echo "mkshare: $*"; echo "mkshare: $*" >>"$LOG"; { echo "mkshare: $*" >/dev/console; } 2>/dev/null; }
 die() { say "$*"; exit 1; }
@@ -81,18 +77,6 @@ add_part() {
 	done
 }
 
-# Is there a SHARE from an earlier build where DATA goes?
-old=0
-if ! exists 3; then
-	if exists 2; then
-		found=$(fstype "${card}p2")
-	else
-		found=$(fstype -O $(($(end_of 1) * 512)) "$card")
-	fi
-	say "after the boot partition: '${found:-nothing recognised}'"
-	[ "$found" = exfat ] && old=1
-fi
-
 # Did the user ask for an erase?
 erase=0
 mkdir -p "$TMPB"
@@ -100,31 +84,11 @@ if mount -t vfat "${card}p1" "$TMPB" 2>/dev/null; then
 	ls "$TMPB"/format-userdata* >/dev/null 2>&1 && erase=1
 	umount "$TMPB"
 fi
-old_erased=0
-if [ "$erase" = 1 ] && [ "$old" = 1 ]; then
-	say "format-userdata found: erasing the old SHARE"
-	if exists 2; then
-		sfdisk --delete "$card" 2 >/dev/null || die "could not remove the old SHARE"
-	fi
-	old=0
-	old_erased=1
-fi
-
-if [ "$old" = 1 ]; then
-	say "keeping the old SHARE; no DATA partition"
-	exists 2 || add_part 2 "start=$(end_of 1), type=7"
-	share=${card}p2
-else
-	exists 2 || add_part 2 "start=$(end_of 1), size=$DATA_SECTORS, type=83"
-	data=${card}p2
-	# The old SHARE started here and may have been exFAT, so clear it first.
-	if [ "$old_erased" = 1 ]; then
-		wipefs -a "$data" >/dev/null || die "could not clear DATA"
-	fi
-	format "$data" ext4 DATA mkfs.ext4 -q -F -L DATA
-	exists 3 || add_part 3 "start=$(end_of 2), type=7"
-	share=${card}p3
-fi
+exists 3 || add_part 3 "start=$(end_of 2), size=$DATA_SECTORS, type=83"
+data=${card}p3
+format "$data" ext4 DATA mkfs.ext4 -q -F -L DATA
+exists 4 || add_part 4 "start=$(end_of 3), type=7"
+share=${card}p4
 
 format "$share" exfat SHARE mkfs.exfat -L SHARE
 
@@ -136,10 +100,8 @@ fi
 
 mkdir -p "$MNT" "$USERDATA"
 have_data=0
-if [ "$old" = 0 ]; then
-	e2fsck -p "$data" >/dev/null 2>&1          # repair after a hard power-off
-	mount -t ext4 -o noatime "$data" "$USERDATA" && have_data=1 || say "could not mount DATA"
-fi
+e2fsck -p "$data" >/dev/null 2>&1          # repair after a hard power-off
+mount -t ext4 -o noatime "$data" "$USERDATA" && have_data=1 || say "could not mount DATA"
 mount "$share" "$MNT" ||
 	die "could not mount SHARE; to erase it, put format-userdata.txt on the boot partition"
 # Without DATA, keep saves on SHARE rather than in RAM.

@@ -1,13 +1,14 @@
 #!/bin/sh
-# First program run from the initramfs. Puts up the boot logo before anything
-# else, then hands over to BusyBox init. Replaces Buildroot's own /init.
+# First program run from the read-only root. Puts up the boot logo before
+# anything else, then hands over to BusyBox init.
 
-# devtmpfs does not get automounted for initramfs
-/bin/mount -t devtmpfs devtmpfs /dev
+# the kernel normally mounts devtmpfs itself
+[ -e /dev/null ] || /bin/mount -t devtmpfs devtmpfs /dev
 # the logo needs these: rotation settings, and /tmp for the time it was shown
 /bin/mount -t proc proc /proc
 /bin/mount -t sysfs sysfs /sys
 /bin/mount -t tmpfs tmpfs /tmp
+/bin/mount -t tmpfs tmpfs /run
 /usr/bin/splash
 
 # as Buildroot's /init: use devtmpfs's console if possible

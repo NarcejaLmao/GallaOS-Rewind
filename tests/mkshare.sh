@@ -11,10 +11,9 @@ stub() { { echo '#!/bin/sh'; cat; } > "$T/bin/$1"; chmod +x "$T/bin/$1"; }
 stub sfdisk <<'X'
 case $1 in
 --disk-id) echo 0x52455744 ;;
---delete) rm -r "$SYS/mmcblk0p$3" "$DEV/mmcblk0p$3" ;;
 --append)
 	read -r line
-	n=2; [ -e "$SYS/mmcblk0p2" ] && n=3
+	n=3; [ -e "$SYS/mmcblk0p3" ] && n=4
 	start=$(echo "$line" | sed 's/start=\([0-9]*\).*/\1/')
 	size=$(echo "$line" | sed -n 's/.*size=\([0-9]*\).*/\1/p')
 	mkdir "$SYS/mmcblk0p$n"; touch "$DEV/mmcblk0p$n"
@@ -57,38 +56,29 @@ rm -f "$T/fs.$(cat "$SYS/${last##*/}/start")"
 X
 for c in splash sync e2fsck sleep; do echo : | stub $c; done
 
-# a freshly flashed card: only the boot partition is in the table
+# a freshly flashed card: only the boot and system partitions are in the table
 flash() {
 	rm -rf "$SYS" "$DEV" "$T/mounts" "$T/formatted"
-	mkdir -p "$SYS/mmcblk0p1" "$DEV"
-	touch "$DEV/mmcblk0" "$DEV/mmcblk0p1" "$T/formatted"
+	mkdir -p "$SYS/mmcblk0p1" "$SYS/mmcblk0p2" "$DEV"
+	touch "$DEV/mmcblk0" "$DEV/mmcblk0p1" "$DEV/mmcblk0p2" "$T/formatted"
 	echo 32768 > "$SYS/mmcblk0p1/start"; echo 262144 > "$SYS/mmcblk0p1/size"
+	echo 294912 > "$SYS/mmcblk0p2/start"; echo 1048576 > "$SYS/mmcblk0p2/size"
 }
 run() { PATH="$T/bin:$PATH" sh "$script" >"$T/log"; }
 formatted() { [ "$(tr '\n' ' ' < "$T/formatted")" = "$1" ] || { echo "formatted: $(cat "$T/formatted")"; exit 1; }; }
-data=294912          # end of the boot partition
-share=2392064        # 1 GiB later
+data=1343488         # end of the 512 MiB system partition
+share=2392064        # 512 MiB later
 
 flash; run; formatted "ext4 exfat "
 [ "$(cat "$T/fs.$data")" = ext4 ] && [ "$(cat "$T/fs.$share")" = exfat ]
 : > "$T/formatted"; run; formatted ""            # second boot
 flash; run; formatted ""                         # reflash keeps both
 
-# a card from an earlier build is left alone
-rm "$T"/fs.*; echo exfat > "$T/fs.$data"
-flash; run; formatted ""
-[ ! -e "$SYS/mmcblk0p3" ]; grep -q "bind $MNT $USERDATA" "$T/mounts"
-run; formatted ""
-
-# ... until the user asks for it to be erased
-touch "$T/marker"; run; formatted "ext4 exfat "
-[ -e "$SYS/mmcblk0p3" ]; [ "$(cat "$T/fs.$data")" = ext4 ]
-: > "$T/formatted"; run; formatted ""            # a leftover request erases nothing
 # leftovers from another use of the card: kept until the user asks
 for at in $data $share; do
 	rm -f "$T"/fs.* "$T/marker"; echo junk > "$T/fs.$at"
 	flash; run
-	[ -e "$SYS/mmcblk0p3" ]; [ "$(cat "$T/fs.$at")" = junk ]
+	[ -e "$SYS/mmcblk0p4" ]; [ "$(cat "$T/fs.$at")" = junk ]
 	touch "$T/marker"; run
 	[ "$(cat "$T/fs.$data")" = ext4 ]; [ "$(cat "$T/fs.$share")" = exfat ]
 	: > "$T/formatted"; run; formatted ""

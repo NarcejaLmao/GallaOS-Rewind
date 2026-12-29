@@ -1,6 +1,7 @@
 #!/bin/sh
 # usage: rungame <rom>   Runs an NES, GB or GBC game in RetroArch and returns when it is quit.
 rom=$1
+export HOME=/tmp    # the root filesystem is read-only
 ud=${USERDATA:-/userdata}
 SHARE=${SHARE:-/mnt/share}
 # The folder under Roms names the system, which also works for zipped games.
