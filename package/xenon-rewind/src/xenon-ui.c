@@ -1069,7 +1069,7 @@ static char led_sent[8];                       /* what the driver was last told 
 
 /* Information rows. To add one, add its name here and its case in info_value(). */
 static const char *const INFO_LABEL[] = {
-	"Device", "Processor", "Memory", "GallaOS version", "Build ID",
+	"Device", "Processor", "Memory", "CPU temperature", "GallaOS version", "Build ID",
 	"Kernel version", "Buildroot version",
 };
 #define NINFO ((int)(sizeof(INFO_LABEL) / sizeof(*INFO_LABEL)))
@@ -1214,6 +1214,29 @@ static const char *memory_text(void)
 	return out;
 }
 
+/* The zone the device tree calls cpu-thermal, read at most once a second.
+ * The pixel font is ASCII only, so no degree sign. */
+static const char *thermal_dir = "/sys/class/thermal";
+static const char *temperature_text(void)
+{
+	static char out[32] = "Unknown";
+	static Uint32 next;
+	Uint32 now = SDL_GetTicks();
+	if (now < next) return out;
+	next = now + 1000;
+	snprintf(out, sizeof(out), "Unknown");
+	for (int i = 0; i < 8; i++) {
+		char path[PATH_MAX], buf[32];
+		snprintf(path, sizeof(path), "%s/thermal_zone%d/type", thermal_dir, i);
+		if (read_file(path, buf, sizeof(buf)) || strncmp(buf, "cpu", 3)) continue;
+		snprintf(path, sizeof(path), "%s/thermal_zone%d/temp", thermal_dir, i);
+		if (!read_file(path, buf, sizeof(buf)))     /* millidegrees */
+			snprintf(out, sizeof(out), "%d C", (atoi(buf) + 500) / 1000);
+		break;
+	}
+	return out;
+}
+
 static const char *info_value(int i)
 {
 	static struct utsname u;
@@ -1222,10 +1245,11 @@ static const char *info_value(int i)
 	case 0: return "Miniloong Pocket 1";
 	case 1: return "Rockchip RK3566";
 	case 2: return memory_text();
-	case 3: return GALLAOS_VERSION;
-	case 4: return GALLAOS_BUILD_ID;
-	case 5: return uname(&u) ? "Unknown" : u.release;
-	case 6: return buildroot_ver;
+	case 3: return temperature_text();
+	case 4: return GALLAOS_VERSION;
+	case 5: return GALLAOS_BUILD_ID;
+	case 6: return uname(&u) ? "Unknown" : u.release;
+	case 7: return buildroot_ver;
 	default: return "";
 	}
 }

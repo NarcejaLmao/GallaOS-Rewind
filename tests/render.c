@@ -226,6 +226,20 @@ int main(int argc, char **argv)
 			assert(group == G_INFO && !strcmp(buildroot_ver, "2025.02"));
 			draw_frame(1 / 30.f, 2.f, 2000);
 			present(); dump("/tmp/info.ppm", fb, W, H);
+			/* the CPU zone is picked by its type, whatever its number */
+			char th[] = "/tmp/thermXXXXXX", tp[64];
+			assert(mkdtemp(th));
+			const char *files[][2] = { { "thermal_zone0", "gpu-thermal\n" }, { "thermal_zone1", "cpu-thermal\n" } };
+			for (int i = 0; i < 2; i++) {
+				snprintf(tp, sizeof(tp), "%s/%s", th, files[i][0]); assert(!mkdir(tp, 0700));
+				snprintf(tp, sizeof(tp), "%s/%s/type", th, files[i][0]);
+				FILE *t = fopen(tp, "w"); fputs(files[i][1], t); fclose(t);
+				snprintf(tp, sizeof(tp), "%s/%s/temp", th, files[i][0]);
+				t = fopen(tp, "w"); fputs(i ? "47600\n" : "90000\n", t); fclose(t);
+			}
+			thermal_dir = th;
+			SDL_Delay(1100);                        /* past the one-second cache */
+			assert(!strcmp(temperature_text(), "48 C"));
 			/* the d-pad moves down the rows, scrolls, and stops at both ends */
 			for (int i = 0; i < NINFO + 2; i++) handle(A_DOWN);
 			assert(info_sel == NINFO - 1);
