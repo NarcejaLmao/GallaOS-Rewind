@@ -203,17 +203,31 @@ int main(int argc, char **argv)
 			draw_frame(1 / 30.f, 2.f, 2000);
 			present(); dump("/tmp/settings.ppm", fb, W, H);
 			handle(A_BACK); assert(page == E_SETTINGS && group < 0);
+			/* Customizability: the colour row only for single-colour modes */
+			leds_on = 1; handle(A_DOWN); handle(A_OK);
+			assert(group == G_CUSTOM && led_mode == M_RAINBOW);
+			handle(A_DOWN); assert(set_row == 0);
+			handle(A_RIGHT); handle(A_DOWN); handle(A_RIGHT);
+			assert(led_mode == M_SOLID && set_row == 1 && !strcmp(led_sent, "00ff00"));
+			handle(A_UP); handle(A_RIGHT); assert(led_mode == M_BLINK);
+			update_leds(0);    assert(!strcmp(led_sent, "00ff00"));
+			update_leds(1000); assert(!strcmp(led_sent, "000000"));
+			handle(A_RIGHT); update_leds(2000); assert(led_mode == M_BREATHE && !strcmp(led_sent, "00ff00"));
+			led_mode = led_color = 0; load_leds(); assert(led_mode == M_BREATHE && led_color == 1);
+			draw_frame(1 / 30.f, 2.f, 2000);
+			present(); dump("/tmp/custom.ppm", fb, W, H);
+			handle(A_BACK); handle(A_UP); assert(group_sel == 0);
+			unlink(dev); unlink(conf);
 			char rel[] = "/tmp/osrelXXXXXX";
 			FILE *rf = fdopen(mkstemp(rel), "w");
 			fputs("NAME=Buildroot\nVERSION=2025.02-gabc\nVERSION_ID=2025.02\n", rf);
 			fclose(rf); os_release = rel;
-			handle(A_DOWN); handle(A_OK);
+			handle(A_DOWN); handle(A_DOWN); handle(A_OK);
 			assert(group == G_INFO && !strcmp(buildroot_ver, "2025.02"));
 			draw_frame(1 / 30.f, 2.f, 2000);
 			present(); dump("/tmp/info.ppm", fb, W, H);
 			handle(A_BACK); assert(page == E_SETTINGS && group < 0);
 			unlink(rel);
-			unlink(dev); unlink(conf);
 			handle(A_BACK); handle(A_RIGHT);
 			assert(page == -1 && !handle(A_OK) && confirm == E_RESTART);
 		}

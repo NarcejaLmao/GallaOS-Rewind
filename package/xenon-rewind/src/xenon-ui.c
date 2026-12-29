@@ -1045,34 +1045,71 @@ static int volume_key(int a)
 static const char *led_dev = "/sys/class/leds/awinic1/device/rgb_mode";
 static const char *led_file = "/userdata/leds";
 
-enum { G_GENERAL, G_INFO, NGROUP };
-static const char *const GROUP_LABEL[NGROUP] = { "General", "Information" };
+enum { G_GENERAL, G_CUSTOM, G_INFO, NGROUP };
+static const char *const GROUP_LABEL[NGROUP] = { "General", "Customizability", "Information" };
 static int group_sel, group = -1;              /* group: the open one, or -1 */
 static const char *os_release = "/etc/os-release";
 static char buildroot_ver[64];
 static int leds_on = 1, led_failed;
 
-static void apply_leds(void)
+enum { M_RAINBOW, M_SOLID, M_BLINK, M_BREATHE, NMODE };
+static const char *const MODE_LABEL[NMODE] = { "Rainbow", "Solid color", "Blinking", "Breathing" };
+static const struct { const char *name; unsigned rgb; } LED_COLORS[] = {
+	{ "Red", 0xff0000 },  { "Green", 0x00ff00 }, { "Blue", 0x0000ff },  { "Yellow", 0xffff00 },
+	{ "Cyan", 0x00ffff }, { "Magenta", 0xff00ff }, { "White", 0xffffff },
+};
+#define NLED ((int)(sizeof(LED_COLORS) / sizeof(*LED_COLORS)))
+static int led_mode, led_color;
+static int set_row;                            /* in Customizability: 0 mode, 1 colour */
+static char led_sent[8];                       /* what the driver was last told */
+
+/* Sends the driver what the LEDs should show at this moment. It only knows off,
+ * flow (rainbow) and a steady rrggbb, so blinking and breathing are timed here:
+ * call this often. */
+static void update_leds(Uint32 now)
 {
+	char mode[32];
+	int level = 255;
+	if (led_mode == M_BLINK)                     /* a second on, a second off */
+		level = now / 1000 & 1 ? 0 : 255;
+	if (led_mode == M_BREATHE) {                 /* up and down over four seconds */
+		int step = now / 100 % 40;
+		level = (step < 20 ? step : 40 - step) * 255 / 20;
+	}
+	if (!leds_on)                   strcpy(mode, "off");
+	else if (led_mode == M_RAINBOW) strcpy(mode, "flow");
+	else {
+		unsigned c = LED_COLORS[led_color].rgb;
+		snprintf(mode, sizeof(mode), "%02x%02x%02x", (c >> 16 & 255) * level / 255,
+			 (c >> 8 & 255) * level / 255, (c & 255) * level / 255);
+	}
+	if (!strcmp(mode, led_sent)) return;         /* rewriting flow would restart it */
+	snprintf(led_sent, sizeof(led_sent), "%.7s", mode);
 	FILE *f = fopen(led_dev, "w");
-	led_failed = !f || fputs(leds_on ? "flow" : "off", f) < 0;
-	if (f && fclose(f)) led_failed = 1;
-	if (led_failed) fprintf(stderr, "xenon-ui: could not set the joystick LEDs\n");
+	int failed = !f || fputs(mode, f) < 0;
+	if (f && fclose(f)) failed = 1;
+	if (failed && !led_failed) fprintf(stderr, "xenon-ui: could not set the joystick LEDs\n");
+	led_failed = failed;
 }
 
+/* The file holds: on, mode, colour. Older ones hold only the first. */
 static void load_leds(void)
 {
+	int on = 1, mode = M_RAINBOW, color = 0;
 	FILE *f = fopen(led_file, "r");
-	if (!f) return;                              /* never changed: stays on */
-	leds_on = fgetc(f) != '0';
+	if (!f) return;                              /* never changed: rainbow */
+	if (fscanf(f, "%d %d %d", &on, &mode, &color) < 1) on = 1;
 	fclose(f);
+	leds_on = on != 0;
+	led_mode = mode >= 0 && mode < NMODE ? mode : M_RAINBOW;
+	led_color = color >= 0 && color < NLED ? color : 0;
 }
 
 static void save_leds(void)
 {
 	FILE *f = fopen(led_file, "w");
 	if (!f) return;
-	fputs(leds_on ? "1\n" : "0\n", f);
+	fprintf(f, "%d %d %d\n", leds_on, led_mode, led_color);
 	fclose(f);
 }
 
@@ -1098,6 +1135,7 @@ static void settings_key(int a)
 		if (a == A_DOWN && group_sel < NGROUP - 1) group_sel++;
 		if (a == A_OK) {
 			group = group_sel;
+			set_row = 0;
 			if (group == G_INFO) load_buildroot_version();
 		}
 		if (a == A_BACK) page = -1;
@@ -1106,7 +1144,17 @@ static void settings_key(int a)
 	if (a == A_BACK) group = -1;
 	if (group == G_GENERAL && (a == A_OK || a == A_LEFT || a == A_RIGHT)) {
 		leds_on = !leds_on;
-		apply_leds();
+		update_leds(SDL_GetTicks());
+		save_leds();
+	}
+	if (group == G_CUSTOM) {
+		int d = a == A_RIGHT || a == A_OK ? 1 : a == A_LEFT ? -1 : 0;
+		if (a == A_UP) set_row = 0;
+		if (a == A_DOWN && led_mode != M_RAINBOW) set_row = 1;
+		if (!d) return;
+		if (set_row) led_color = (led_color + NLED + d) % NLED;
+		else led_mode = (led_mode + NMODE + d) % NMODE;
+		update_leds(SDL_GetTicks());
 		save_leds();
 	}
 }
@@ -1127,6 +1175,7 @@ static int info_open(void) { return page == E_SETTINGS && group == G_INFO; }
 static void draw_page(void)
 {
 	const char *title = group == G_GENERAL ? "General Settings" :
+			    group == G_CUSTOM ? "Customizability" :
 			    group == G_INFO ? "Information" : MAIN_LABEL[page];
 	text(title, 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
 	if (group < 0) {
@@ -1134,6 +1183,14 @@ static void draw_page(void)
 	} else if (group == G_GENERAL) {
 		setting_row(0, "Enable Joystick LEDs", leds_on ? "On" : "Off", 1);
 		if (led_failed)
+			text("Could not reach the joystick LEDs", 1, K_REDL, LW / 2, 110, T_C, 255);
+	} else if (group == G_CUSTOM) {
+		setting_row(0, "Joystick LED mode", MODE_LABEL[led_mode], set_row == 0);
+		if (led_mode != M_RAINBOW)
+			setting_row(1, "Color", LED_COLORS[led_color].name, set_row == 1);
+		if (!leds_on)
+			text("Joystick LEDs are turned off in General", 1, K_DIM, LW / 2, 110, T_C, 255);
+		else if (led_failed)
 			text("Could not reach the joystick LEDs", 1, K_REDL, LW / 2, 110, T_C, 255);
 	} else {
 		struct utsname u;
@@ -1268,6 +1325,7 @@ static int run_game(void)
 		/* other buttons belong to the game and are dropped here */
 		for (int a; (a = poll_input());)
 			volume_key(a);
+		update_leds(SDL_GetTicks());   /* blinking carries on in games */
 		SDL_Delay(50);
 	}
 	/* drop presses made during the game, so they do not act on the menu */
@@ -1311,7 +1369,6 @@ int main(void)
 	if (tty >= 0) ioctl(tty, KDSETMODE, KD_GRAPHICS);     /* keep console text off our screen */
 	splash_wait(SPLASH_STAMP);
 	load_leds();
-	apply_leds();
 
 	Uint32 last = SDL_GetTicks(), rescan = 0;
 	for (;;) {
@@ -1334,6 +1391,7 @@ int main(void)
 			now = last = SDL_GetTicks();
 		}
 		update_battery(now);
+		update_leds(now);
 		draw_frame((now - last) / 1000.f, now / 1000.f, now);
 		last = now;
 		present();
