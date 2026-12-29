@@ -1067,6 +1067,15 @@ static int led_mode, led_color;
 static int set_row;                            /* in Customizability: 0 mode, 1 colour */
 static char led_sent[8];                       /* what the driver was last told */
 
+/* Information rows. To add one, add its name here and its case in info_value(). */
+static const char *const INFO_LABEL[] = {
+	"Device", "Processor", "Memory", "GallaOS version", "Build ID",
+	"Kernel version", "Buildroot version",
+};
+#define NINFO ((int)(sizeof(INFO_LABEL) / sizeof(*INFO_LABEL)))
+#define INFO_SHOWN 7                           /* rows that fit above the footer */
+static int info_sel, info_top;                 /* highlighted row, first one shown */
+
 /* Sends the driver what the LEDs should show at this moment. It only knows off,
  * flow (rainbow) and a steady rrggbb, so blinking and breathing are timed here:
  * call this often. */
@@ -1139,13 +1148,20 @@ static void settings_key(int a)
 		if (a == A_DOWN && group_sel < NGROUP - 1) group_sel++;
 		if (a == A_OK) {
 			group = group_sel;
-			set_row = 0;
+			set_row = info_sel = info_top = 0;
 			if (group == G_INFO) load_buildroot_version();
 		}
 		if (a == A_BACK) page = -1;
 		return;
 	}
 	if (a == A_BACK) group = -1;
+	if (group == G_INFO) {
+		if (a == A_UP && info_sel > 0) info_sel--;
+		if (a == A_DOWN && info_sel < NINFO - 1) info_sel++;
+		/* scroll just far enough to keep the highlight on screen */
+		if (info_sel < info_top) info_top = info_sel;
+		if (info_sel >= info_top + INFO_SHOWN) info_top = info_sel - INFO_SHOWN + 1;
+	}
 	if (group == G_GENERAL && (a == A_OK || a == A_LEFT || a == A_RIGHT)) {
 		leds_on = !leds_on;
 		update_leds(SDL_GetTicks());
@@ -1198,6 +1214,35 @@ static const char *memory_text(void)
 	return out;
 }
 
+static const char *info_value(int i)
+{
+	static struct utsname u;
+	switch (i) {
+	/* the only board built; its device tree spells it "MINILOONG Pocket1" */
+	case 0: return "Miniloong Pocket 1";
+	case 1: return "Rockchip RK3566";
+	case 2: return memory_text();
+	case 3: return GALLAOS_VERSION;
+	case 4: return GALLAOS_BUILD_ID;
+	case 5: return uname(&u) ? "Unknown" : u.release;
+	case 6: return buildroot_ver;
+	default: return "";
+	}
+}
+
+static void draw_info(void)
+{
+	for (int i = 0; i < INFO_SHOWN && info_top + i < NINFO; i++) {
+		int row = info_top + i;
+		setting_row(i, INFO_LABEL[row], info_value(row), row == info_sel);
+	}
+	if (NINFO > INFO_SHOWN) {                    /* scroll bar in the right margin */
+		int h = INFO_SHOWN * 22 - 4;
+		rect(LW - 5, 52, 2, h, K_REDM);
+		rect(LW - 5, 52 + h * info_top / NINFO, 2, h * INFO_SHOWN / NINFO, K_WHITE);
+	}
+}
+
 static void draw_page(void)
 {
 	const char *title = group == G_GENERAL ? "General Settings" :
@@ -1218,17 +1263,8 @@ static void draw_page(void)
 			text("Joystick LEDs are turned off in General", 1, K_DIM, LW / 2, 110, T_C, 255);
 		else if (led_failed)
 			text("Could not reach the joystick LEDs", 1, K_REDL, LW / 2, 110, T_C, 255);
-	} else {
-		struct utsname u;
-		/* the only board built; its device tree spells it "MINILOONG Pocket1" */
-		setting_row(0, "Device", "Miniloong Pocket 1", 0);
-		setting_row(1, "Processor", "Rockchip RK3566", 0);
-		setting_row(2, "Memory", memory_text(), 0);
-		setting_row(3, "GallaOS version", GALLAOS_VERSION, 0);
-		setting_row(4, "Build ID", GALLAOS_BUILD_ID, 0);
-		setting_row(5, "Kernel version", uname(&u) ? "Unknown" : u.release, 0);
-		setting_row(6, "Buildroot version", buildroot_ver, 0);
-	}
+	} else
+		draw_info();
 }
 
 /* returns 1 when the confirmed power action should run */

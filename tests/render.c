@@ -226,6 +226,12 @@ int main(int argc, char **argv)
 			assert(group == G_INFO && !strcmp(buildroot_ver, "2025.02"));
 			draw_frame(1 / 30.f, 2.f, 2000);
 			present(); dump("/tmp/info.ppm", fb, W, H);
+			/* the d-pad moves down the rows, scrolls, and stops at both ends */
+			for (int i = 0; i < NINFO + 2; i++) handle(A_DOWN);
+			assert(info_sel == NINFO - 1);
+			assert(info_top == (NINFO > INFO_SHOWN ? NINFO - INFO_SHOWN : 0));
+			for (int i = 0; i < NINFO + 2; i++) handle(A_UP);
+			assert(info_sel == 0 && info_top == 0);
 			handle(A_BACK); assert(page == E_SETTINGS && group < 0);
 			unlink(rel);
 			handle(A_BACK); handle(A_RIGHT);
