@@ -853,12 +853,7 @@ static void draw_games(void)
 		text("Could not start that game", 1, K_REDL, LW / 2, FOOT_Y - 17, T_C, 255);
 }
 
-/* Settings has nothing in it yet. */
-static void draw_page(void)
-{
-	text(MAIN_LABEL[page], 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
-	text("No settings yet", 1, K_DIM, LW / 2, 110, T_C, 255);
-}
+static void draw_page(void);
 
 static void draw_confirm(void)
 {
@@ -893,8 +888,9 @@ static void draw_frame(float dt, float t, Uint32 now)
 			draw_footer(open, 3);
 		}
 	} else if (page >= 0) {
+		static const Hint set[] = { { "A", "Select" }, { "B", "Back" } };
 		draw_page();
-		draw_footer(back, 1);
+		draw_footer(set, 2);
 	} else {
 		draw_main(dt, now);
 		draw_footer(h, 1);
@@ -1036,6 +1032,69 @@ static int volume_key(int a)
 	return 1;
 }
 
+/* ------------------------------------------------------------- settings */
+
+/* The kernel's aw200xx driver takes a mode here; flow is a moving rainbow. */
+static const char *led_dev = "/sys/class/leds/awinic1/device/rgb_mode";
+static const char *led_file = "/userdata/leds";
+
+static int in_general;                         /* the General group is open */
+static int leds_on = 1, led_failed;
+
+static void apply_leds(void)
+{
+	FILE *f = fopen(led_dev, "w");
+	led_failed = !f || fputs(leds_on ? "flow" : "off", f) < 0;
+	if (f && fclose(f)) led_failed = 1;
+	if (led_failed) fprintf(stderr, "xenon-ui: could not set the joystick LEDs\n");
+}
+
+static void load_leds(void)
+{
+	FILE *f = fopen(led_file, "r");
+	if (!f) return;                              /* never changed: stays on */
+	leds_on = fgetc(f) != '0';
+	fclose(f);
+}
+
+static void save_leds(void)
+{
+	FILE *f = fopen(led_file, "w");
+	if (!f) return;
+	fputs(leds_on ? "1\n" : "0\n", f);
+	fclose(f);
+}
+
+static void settings_key(int a)
+{
+	if (!in_general) {
+		if (a == A_OK)   in_general = 1;
+		if (a == A_BACK) page = -1;
+		return;
+	}
+	if (a == A_BACK) in_general = 0;
+	if (a == A_OK || a == A_LEFT || a == A_RIGHT) {
+		leds_on = !leds_on;
+		apply_leds();
+		save_leds();
+	}
+}
+
+static void draw_page(void)
+{
+	text(in_general ? "General Settings" : MAIN_LABEL[page], 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
+	pbox(40, 70, LW - 80, 24, K_RED, K_WHITE);       /* one entry, always selected */
+	if (!in_general) {
+		text("General", 1, K_WHITE, 52, 78, T_L, 255);
+		draw_glyph(GLYPH_RIGHT, LW - 57, 78, 1, K_WHITE, 255);
+		return;
+	}
+	text("Enable Joystick LEDs", 1, K_WHITE, 52, 78, T_L, 255);
+	text(leds_on ? "On" : "Off", 1, K_WHITE, LW - 52, 78, T_R, 255);
+	if (led_failed)
+		text("Could not reach the joystick LEDs", 1, K_REDL, LW / 2, 110, T_C, 255);
+}
+
 /* returns 1 when the confirmed power action should run */
 static int handle(int a)
 {
@@ -1072,7 +1131,8 @@ static int handle(int a)
 		}
 	}
 	if (page >= 0) {
-		if (a == A_BACK) page = -1;
+		if (page == E_SETTINGS) settings_key(a);
+		else if (a == A_BACK) page = -1;
 		return 0;
 	}
 	if (a == A_LEFT)  sel = (sel + NENTRY - 1) % NENTRY;
@@ -1081,7 +1141,7 @@ static int handle(int a)
 	if (a == A_OK) {
 		if (sel == E_RESTART || sel == E_POWEROFF) { confirm = sel; return 0; }
 		page = sel;
-		if (page == E_SETTINGS) return 0;
+		if (page == E_SETTINGS) { in_general = 0; return 0; }
 		rom_top = launch_failed = 0;
 		if (page == E_GAMES) {
 			load_saved(&favs);
@@ -1200,6 +1260,8 @@ int main(void)
 	if (ui_init()) { fprintf(stderr, "xenon-ui: %s\n", SDL_GetError()); return 1; }
 	if (tty >= 0) ioctl(tty, KDSETMODE, KD_GRAPHICS);     /* keep console text off our screen */
 	splash_wait(SPLASH_STAMP);
+	load_leds();
+	apply_leds();
 
 	Uint32 last = SDL_GetTicks(), rescan = 0;
 	for (;;) {

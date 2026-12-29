@@ -190,6 +190,20 @@ int main(int argc, char **argv)
 			assert(rom_sel == 0 && nroms == 2 && !strcmp(roms[1]->d_name, "another.NES"));
 			handle(A_BACK); sel = E_HISTORY; handle(A_RIGHT);
 			assert(!handle(A_OK) && page == E_SETTINGS);
+			/* General > joystick LEDs: applied and remembered */
+			char dev[] = "/tmp/ledXXXXXX", conf[] = "/tmp/ledcfgXXXXXX", got[8] = "";
+			close(mkstemp(dev)); close(mkstemp(conf));
+			led_dev = dev; led_file = conf;
+			handle(A_OK); assert(in_general && leds_on);
+			handle(A_OK); assert(!leds_on);
+			FILE *lf = fopen(dev, "r");
+			assert(lf && fgets(got, sizeof(got), lf) && !strcmp(got, "off"));
+			fclose(lf);
+			leds_on = 1; load_leds(); assert(!leds_on);
+			draw_frame(1 / 30.f, 2.f, 2000);
+			present(); dump("/tmp/settings.ppm", fb, W, H);
+			handle(A_BACK); assert(page == E_SETTINGS && !in_general);
+			unlink(dev); unlink(conf);
 			handle(A_BACK); handle(A_RIGHT);
 			assert(page == -1 && !handle(A_OK) && confirm == E_RESTART);
 		}
