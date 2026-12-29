@@ -1176,6 +1176,28 @@ static void setting_row(int i, const char *label, const char *value, int selecte
 
 static int info_open(void) { return page == E_SETTINGS && group == G_INFO; }
 
+/* "used / total MB" from /proc/meminfo, read at most once a second */
+static const char *memory_text(void)
+{
+	static char out[48] = "Unknown";
+	static Uint32 next;
+	Uint32 now = SDL_GetTicks();
+	if (now < next) return out;
+	next = now + 1000;
+	FILE *f = fopen("/proc/meminfo", "r");
+	if (!f) return out;
+	char line[128];
+	long total = 0, avail = -1;
+	while (fgets(line, sizeof(line), f)) {
+		sscanf(line, "MemTotal: %ld", &total);
+		sscanf(line, "MemAvailable: %ld", &avail);
+	}
+	fclose(f);
+	if (total > 0 && avail >= 0)
+		snprintf(out, sizeof(out), "%ld / %ld MB", (total - avail) / 1024, total / 1024);
+	return out;
+}
+
 static void draw_page(void)
 {
 	const char *title = group == G_GENERAL ? "General Settings" :
@@ -1201,10 +1223,11 @@ static void draw_page(void)
 		/* the only board built; its device tree spells it "MINILOONG Pocket1" */
 		setting_row(0, "Device", "Miniloong Pocket 1", 0);
 		setting_row(1, "Processor", "Rockchip RK3566", 0);
-		setting_row(2, "GallaOS version", GALLAOS_VERSION, 0);
-		setting_row(3, "Build ID", GALLAOS_BUILD_ID, 0);
-		setting_row(4, "Kernel version", uname(&u) ? "Unknown" : u.release, 0);
-		setting_row(5, "Buildroot version", buildroot_ver, 0);
+		setting_row(2, "Memory", memory_text(), 0);
+		setting_row(3, "GallaOS version", GALLAOS_VERSION, 0);
+		setting_row(4, "Build ID", GALLAOS_BUILD_ID, 0);
+		setting_row(5, "Kernel version", uname(&u) ? "Unknown" : u.release, 0);
+		setting_row(6, "Buildroot version", buildroot_ver, 0);
 	}
 }
 
