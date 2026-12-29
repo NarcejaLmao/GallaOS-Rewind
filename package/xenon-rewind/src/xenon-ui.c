@@ -1031,16 +1031,11 @@ static int poll_input(void)
 	return A_NONE;
 }
 
-static const char *volume_cmd = "/bin/sh /usr/bin/volume";
-
-/* Returns 1 if the action was a volume button. */
+/* Returns 1 if the action was a volume button. volumed changes the volume; the
+ * launcher only keeps Menu + d-pad from also moving the menu. */
 static int volume_key(int a)
 {
-	char cmd[PATH_MAX];
-	if (a != A_VOLUP && a != A_VOLDOWN) return 0;
-	snprintf(cmd, sizeof(cmd), "%s %s", volume_cmd, a == A_VOLUP ? "up" : "down");
-	if (system(cmd)) fprintf(stderr, "xenon-ui: could not run '%s'\n", cmd);
-	return 1;
+	return a == A_VOLUP || a == A_VOLDOWN;
 }
 
 /* ------------------------------------------------------------- settings */
@@ -1431,9 +1426,8 @@ static int run_game(void)
 			signal_game("-KILL");          /* it is stuck */
 			forced = 2;
 		}
-		/* other buttons belong to the game and are dropped here */
-		for (int a; (a = poll_input());)
-			volume_key(a);
+		/* buttons belong to the game and are dropped here */
+		while (poll_input()) ;
 		update_leds(SDL_GetTicks());   /* blinking carries on in games */
 		SDL_Delay(50);
 	}

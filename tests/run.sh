@@ -25,5 +25,6 @@ gcc -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-unu
 	-Wno-unused-variable ../package/xenon-rewind/src/splash.c -o "$out/splash"
 sh ./mkshare.sh
 sh ./volume.sh
+sh ./volumed.sh
 sh ./bootlog.sh
 sh ./logs.sh

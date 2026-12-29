@@ -3,6 +3,7 @@
 ::sysinit:/sbin/insmod /lib/modules/rocknix-joypad.ko
 ::sysinit:/sbin/insmod /lib/modules/leds-aw200xx.ko
 ::once:/bin/sh /usr/bin/bootlog
+::respawn:/usr/bin/volumed 2>>/tmp/xenon.log
 ::respawn:/usr/bin/xenon-ui 2>>/tmp/xenon.log
 ::shutdown:/bin/sh /usr/bin/savelogs
 ::shutdown:/bin/umount -a -r
