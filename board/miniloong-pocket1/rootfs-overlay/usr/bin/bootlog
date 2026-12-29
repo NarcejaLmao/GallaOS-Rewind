@@ -31,6 +31,7 @@ fi
 
 report() {
 	echo "===== $1"
+	echo "build $(cat /etc/gallaos-build-id 2>/dev/null)"
 	cat /proc/cmdline /proc/uptime /proc/partitions
 	grep mmcblk /proc/mounts
 	ls /dev/fb* /dev/input /sys/class/drm /sys/class/backlight

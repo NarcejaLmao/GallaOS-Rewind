@@ -6,7 +6,8 @@ XENON_REWIND_DEPENDENCIES = sdl2
 
 define XENON_REWIND_BUILD_CMDS
 	$(TARGET_CC) $(TARGET_CFLAGS) -std=gnu11 \
-		-DGALLAOS_VERSION='"$(or $(GALLAOS_VERSION),dev)"' $(@D)/xenon-ui.c -o $(@D)/xenon-ui \
+		-DGALLAOS_VERSION='"$(or $(GALLAOS_VERSION),dev)"' \
+		-DGALLAOS_BUILD_ID='"$(or $(GALLAOS_BUILD_ID),dev)"' $(@D)/xenon-ui.c -o $(@D)/xenon-ui \
 		$(TARGET_LDFLAGS) `$(STAGING_DIR)/usr/bin/sdl2-config --cflags --libs` -lm
 	$(TARGET_CC) $(TARGET_CFLAGS) -std=gnu11 $(@D)/splash.c -o $(@D)/splash $(TARGET_LDFLAGS)
 endef
@@ -15,6 +16,8 @@ define XENON_REWIND_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/xenon-ui $(TARGET_DIR)/usr/bin/xenon-ui
 	$(INSTALL) -D -m 0755 $(@D)/splash $(TARGET_DIR)/usr/bin/splash
 	$(INSTALL) -D -m 0755 $(@D)/init $(TARGET_DIR)/init
+	mkdir -p $(TARGET_DIR)/etc
+	echo '$(or $(GALLAOS_BUILD_ID),dev)' >$(TARGET_DIR)/etc/gallaos-build-id
 endef
 
 $(eval $(generic-package))

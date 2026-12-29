@@ -26,6 +26,10 @@ die() { echo "build.sh: $*" >&2; exit 1; }
 export GALLAOS_VERSION=${GALLAOS_VERSION:-dev}
 case $GALLAOS_VERSION in *[!A-Za-z0-9._-]*) die "bad GALLAOS_VERSION: $GALLAOS_VERSION" ;; esac
 
+# A new random ID for every run, to tell builds of the same version apart
+id=$(head -c 256 /dev/urandom | LC_ALL=C tr -dc a-z0-9)
+export GALLAOS_BUILD_ID=${id:0:8}
+
 [ "$(uname -sm)" = "Linux x86_64" ] || die "needs Linux x86-64"
 case $ROOT in *[[:space:]]*) die "Buildroot cannot build in a path with spaces: $ROOT" ;; esac
 
@@ -72,5 +76,6 @@ gzip -9 -n -c "$IMAGE" > "$IMAGE.gz"
 (cd "$OUTPUT/images" && sha256sum "${IMAGE##*/}" "${IMAGE##*/}.gz" > "${IMAGE##*/}.sha256")
 
 echo
+echo "Build ID:        $GALLAOS_BUILD_ID"
 echo "Flashable image: $IMAGE"
 echo "Compressed:      $IMAGE.gz"

@@ -42,6 +42,10 @@
 #define GALLAOS_VERSION "dev"                  /* the build passes the real one */
 #endif
 
+#ifndef GALLAOS_BUILD_ID
+#define GALLAOS_BUILD_ID "dev"                 /* new for every build.sh run */
+#endif
+
 #define MARGIN 8
 
 static SDL_Renderer *ren;
@@ -1197,8 +1201,9 @@ static void draw_page(void)
 		/* the only board built; its device tree spells it "MINILOONG Pocket1" */
 		setting_row(0, "Device", "Miniloong Pocket 1", 0);
 		setting_row(1, "GallaOS version", GALLAOS_VERSION, 0);
-		setting_row(2, "Kernel version", uname(&u) ? "Unknown" : u.release, 0);
-		setting_row(3, "Buildroot version", buildroot_ver, 0);
+		setting_row(2, "Build ID", GALLAOS_BUILD_ID, 0);
+		setting_row(3, "Kernel version", uname(&u) ? "Unknown" : u.release, 0);
+		setting_row(4, "Buildroot version", buildroot_ver, 0);
 	}
 }
 
