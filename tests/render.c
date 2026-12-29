@@ -226,6 +226,7 @@ int main(int argc, char **argv)
 			assert(group == G_INFO && !strcmp(buildroot_ver, "2025.02"));
 			draw_frame(1 / 30.f, 2.f, 2000);
 			present(); dump("/tmp/info.ppm", fb, W, H);
+			show_message("Powering off..."); dump("/tmp/message.ppm", fb, W, H);
 			/* the CPU zone is picked by its type, whatever its number */
 			char th[] = "/tmp/thermXXXXXX", tp[64];
 			assert(mkdtemp(th));

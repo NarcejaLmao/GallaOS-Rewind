@@ -1301,6 +1301,16 @@ static void draw_page(void)
 		draw_info();
 }
 
+/* A plain screen saying what is happening; it stays up until something else
+ * draws over it. */
+static void show_message(const char *msg)
+{
+	rect(0, 0, LW, LH, K_BLACK);
+	text(msg, 2, K_WHITE, LW / 2, LH / 2 - 8, T_C | T_BOLD, 255);
+	art_on = 0;                                  /* no cover art on top of it */
+	present();
+}
+
 /* returns 1 when the confirmed power action should run */
 static int handle(int a)
 {
@@ -1477,15 +1487,13 @@ int main(void)
 		while ((a = poll_input()))
 			if (handle(a)) {
 				const char *cmd = confirm == E_RESTART ? "/sbin/reboot" : "/sbin/poweroff";
-				rect(0, 0, LW, LH, K_BLACK);
-				present();
+				show_message(confirm == E_RESTART ? "Restarting..." : "Powering off...");
 				execl(cmd, cmd, (char *)NULL);
 				confirm = -1;                                 /* only reached if exec failed */
 			}
 		if (launch) {
 			launch = 0;
-			rect(0, 0, LW, LH, K_BLACK);
-			present();
+			show_message("Starting game...");
 			launch_failed = run_game() != 0;
 			now = last = SDL_GetTicks();
 		}
