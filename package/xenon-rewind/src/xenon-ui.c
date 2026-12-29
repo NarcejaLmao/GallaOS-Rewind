@@ -443,9 +443,10 @@ static int page = -1;                          /* open submenu, or -1 for the ma
 
 #define TILE    44
 #define TGAP    6
-#define GRID_W  (NENTRY * TILE + (NENTRY - 1) * TGAP)
+#define COLS    3                              /* two rows of three */
+#define GRID_W  (COLS * TILE + (COLS - 1) * TGAP)
 #define GRID_X  ((LW - GRID_W) / 2)
-#define GRID_Y  64
+#define GRID_Y  40
 #define LABEL_W 224
 
 static void draw_main(float dt, Uint32 now)
@@ -457,7 +458,8 @@ static void draw_main(float dt, Uint32 now)
 			float target = i == sel ? 1.f : 0.f;
 			main_zoom[i] += (target - main_zoom[i]) * (1.f - expf(-dt * 16.f));
 			int lift = (int)(main_zoom[i] * 3.f + 0.5f);
-			int x = GRID_X + i * (TILE + TGAP), y = GRID_Y - lift;
+			int x = GRID_X + i % COLS * (TILE + TGAP);
+			int y = GRID_Y + i / COLS * (TILE + TGAP) - lift;
 			if (i == sel) {
 				pshadow(x, y, TILE, TILE, 150);
 				pbox(x, y, TILE, TILE, K_RED, K_WHITE);
@@ -470,7 +472,7 @@ static void draw_main(float dt, Uint32 now)
 			}
 		}
 
-	int bx = (LW - LABEL_W) / 2, by = GRID_Y + TILE + 24;
+	int bx = (LW - LABEL_W) / 2, by = GRID_Y + 2 * TILE + TGAP + 14;
 	pshadow(bx, by, LABEL_W, 24, 120);
 	pbox(bx, by, LABEL_W, 24, K_REDM, K_REDL);
 	text(MAIN_LABEL[sel], 2, K_WHITE, LW / 2, by + 5, T_C | T_BOLD, 255);
@@ -1075,6 +1077,7 @@ static int handle(int a)
 	}
 	if (a == A_LEFT)  sel = (sel + NENTRY - 1) % NENTRY;
 	if (a == A_RIGHT) sel = (sel + 1) % NENTRY;
+	if (a == A_UP || a == A_DOWN) sel = (sel + COLS) % NENTRY;   /* other row */
 	if (a == A_OK) {
 		if (sel == E_RESTART || sel == E_POWEROFF) { confirm = sel; return 0; }
 		page = sel;
