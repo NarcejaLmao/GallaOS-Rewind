@@ -20,6 +20,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -854,6 +855,7 @@ static void draw_games(void)
 }
 
 static void draw_page(void);
+static int info_open(void);
 
 static void draw_confirm(void)
 {
@@ -890,7 +892,8 @@ static void draw_frame(float dt, float t, Uint32 now)
 	} else if (page >= 0) {
 		static const Hint set[] = { { "A", "Select" }, { "B", "Back" } };
 		draw_page();
-		draw_footer(set, 2);
+		if (info_open()) draw_footer(back, 1);
+		else draw_footer(set, 2);
 	} else {
 		draw_main(dt, now);
 		draw_footer(h, 1);
@@ -1038,7 +1041,11 @@ static int volume_key(int a)
 static const char *led_dev = "/sys/class/leds/awinic1/device/rgb_mode";
 static const char *led_file = "/userdata/leds";
 
-static int in_general;                         /* the General group is open */
+enum { G_GENERAL, G_INFO, NGROUP };
+static const char *const GROUP_LABEL[NGROUP] = { "General", "Information" };
+static int group_sel, group = -1;              /* group: the open one, or -1 */
+static const char *os_release = "/etc/os-release";
+static char buildroot_ver[64];
 static int leds_on = 1, led_failed;
 
 static void apply_leds(void)
@@ -1065,34 +1072,72 @@ static void save_leds(void)
 	fclose(f);
 }
 
+/* Buildroot records its own release as VERSION_ID. */
+static void load_buildroot_version(void)
+{
+	char line[128];
+	FILE *f = fopen(os_release, "r");
+	snprintf(buildroot_ver, sizeof(buildroot_ver), "Unknown");
+	while (f && fgets(line, sizeof(line), f))
+		if (!strncmp(line, "VERSION_ID=", 11)) {
+			char *v = line + 11 + (line[11] == '"');
+			v[strcspn(v, "\"\n")] = 0;
+			snprintf(buildroot_ver, sizeof(buildroot_ver), "%s", v);
+		}
+	if (f) fclose(f);
+}
+
 static void settings_key(int a)
 {
-	if (!in_general) {
-		if (a == A_OK)   in_general = 1;
+	if (group < 0) {
+		if (a == A_UP && group_sel > 0) group_sel--;
+		if (a == A_DOWN && group_sel < NGROUP - 1) group_sel++;
+		if (a == A_OK) {
+			group = group_sel;
+			if (group == G_INFO) load_buildroot_version();
+		}
 		if (a == A_BACK) page = -1;
 		return;
 	}
-	if (a == A_BACK) in_general = 0;
-	if (a == A_OK || a == A_LEFT || a == A_RIGHT) {
+	if (a == A_BACK) group = -1;
+	if (group == G_GENERAL && (a == A_OK || a == A_LEFT || a == A_RIGHT)) {
 		leds_on = !leds_on;
 		apply_leds();
 		save_leds();
 	}
 }
 
+/* a row as in the system list: a name in the middle, or a name and its value */
+static void setting_row(int i, const char *label, const char *value, int selected)
+{
+	int y = 52 + i * 22;
+	Col c = selected ? K_WHITE : K_DIM;
+	pbox(MARGIN, y, LW - 2 * MARGIN, 18, selected ? K_RED : K_PANEL, selected ? K_WHITE : K_REDM);
+	if (!value) { text(label, 1, c, LW / 2, y + 5, T_C, 255); return; }
+	text(label, 1, c, MARGIN + 8, y + 5, T_L, 255);
+	text(value, 1, c, LW - MARGIN - 8, y + 5, T_R, 255);
+}
+
+static int info_open(void) { return page == E_SETTINGS && group == G_INFO; }
+
 static void draw_page(void)
 {
-	text(in_general ? "General Settings" : MAIN_LABEL[page], 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
-	pbox(40, 70, LW - 80, 24, K_RED, K_WHITE);       /* one entry, always selected */
-	if (!in_general) {
-		text("General", 1, K_WHITE, 52, 78, T_L, 255);
-		draw_glyph(GLYPH_RIGHT, LW - 57, 78, 1, K_WHITE, 255);
-		return;
+	const char *title = group == G_GENERAL ? "General Settings" :
+			    group == G_INFO ? "Information" : MAIN_LABEL[page];
+	text(title, 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
+	if (group < 0) {
+		for (int i = 0; i < NGROUP; i++) setting_row(i, GROUP_LABEL[i], NULL, i == group_sel);
+	} else if (group == G_GENERAL) {
+		setting_row(0, "Enable Joystick LEDs", leds_on ? "On" : "Off", 1);
+		if (led_failed)
+			text("Could not reach the joystick LEDs", 1, K_REDL, LW / 2, 110, T_C, 255);
+	} else {
+		struct utsname u;
+		/* the only board built; its device tree spells it "MINILOONG Pocket1" */
+		setting_row(0, "Device", "Miniloong Pocket 1", 0);
+		setting_row(1, "Kernel version", uname(&u) ? "Unknown" : u.release, 0);
+		setting_row(2, "Buildroot version", buildroot_ver, 0);
 	}
-	text("Enable Joystick LEDs", 1, K_WHITE, 52, 78, T_L, 255);
-	text(leds_on ? "On" : "Off", 1, K_WHITE, LW - 52, 78, T_R, 255);
-	if (led_failed)
-		text("Could not reach the joystick LEDs", 1, K_REDL, LW / 2, 110, T_C, 255);
 }
 
 /* returns 1 when the confirmed power action should run */
@@ -1141,7 +1186,7 @@ static int handle(int a)
 	if (a == A_OK) {
 		if (sel == E_RESTART || sel == E_POWEROFF) { confirm = sel; return 0; }
 		page = sel;
-		if (page == E_SETTINGS) { in_general = 0; return 0; }
+		if (page == E_SETTINGS) { group = -1; group_sel = 0; return 0; }
 		rom_top = launch_failed = 0;
 		if (page == E_GAMES) {
 			load_saved(&favs);

@@ -194,7 +194,7 @@ int main(int argc, char **argv)
 			char dev[] = "/tmp/ledXXXXXX", conf[] = "/tmp/ledcfgXXXXXX", got[8] = "";
 			close(mkstemp(dev)); close(mkstemp(conf));
 			led_dev = dev; led_file = conf;
-			handle(A_OK); assert(in_general && leds_on);
+			handle(A_OK); assert(group == G_GENERAL && leds_on);
 			handle(A_OK); assert(!leds_on);
 			FILE *lf = fopen(dev, "r");
 			assert(lf && fgets(got, sizeof(got), lf) && !strcmp(got, "off"));
@@ -202,7 +202,17 @@ int main(int argc, char **argv)
 			leds_on = 1; load_leds(); assert(!leds_on);
 			draw_frame(1 / 30.f, 2.f, 2000);
 			present(); dump("/tmp/settings.ppm", fb, W, H);
-			handle(A_BACK); assert(page == E_SETTINGS && !in_general);
+			handle(A_BACK); assert(page == E_SETTINGS && group < 0);
+			char rel[] = "/tmp/osrelXXXXXX";
+			FILE *rf = fdopen(mkstemp(rel), "w");
+			fputs("NAME=Buildroot\nVERSION=2025.02-gabc\nVERSION_ID=2025.02\n", rf);
+			fclose(rf); os_release = rel;
+			handle(A_DOWN); handle(A_OK);
+			assert(group == G_INFO && !strcmp(buildroot_ver, "2025.02"));
+			draw_frame(1 / 30.f, 2.f, 2000);
+			present(); dump("/tmp/info.ppm", fb, W, H);
+			handle(A_BACK); assert(page == E_SETTINGS && group < 0);
+			unlink(rel);
 			unlink(dev); unlink(conf);
 			handle(A_BACK); handle(A_RIGHT);
 			assert(page == -1 && !handle(A_OK) && confirm == E_RESTART);
