@@ -13,7 +13,7 @@ case $1 in
 --disk-id) echo 0x52455744 ;;
 --append)
 	read -r line
-	n=3; [ -e "$SYS/mmcblk0p3" ] && n=4
+	n=3
 	start=$(echo "$line" | sed 's/start=\([0-9]*\).*/\1/')
 	size=$(echo "$line" | sed -n 's/.*size=\([0-9]*\).*/\1/p')
 	mkdir "$SYS/mmcblk0p$n"; touch "$DEV/mmcblk0p$n"
@@ -36,7 +36,7 @@ case $all in *value*) [ ! -f "$T/fs.$start" ] || cat "$T/fs.$start" ;;
    [ ! -f "$T/fs.$start" ] || echo "TYPE=$(cat "$T/fs.$start")" ;;
 esac
 X
-for fs in ext4 exfat; do
+for fs in exfat; do
 	stub mkfs.$fs <<X
 for last; do :; done
 echo $fs > "\$T/fs.\$(cat "\$SYS/\${last##*/}/start")"
@@ -54,7 +54,7 @@ stub wipefs <<'X'
 for a; do last=$a; done
 rm -f "$T/fs.$(cat "$SYS/${last##*/}/start")"
 X
-for c in splash sync e2fsck sleep; do echo : | stub $c; done
+for c in splash sync fsck.exfat sleep; do echo : | stub $c; done
 
 # a freshly flashed card: only the boot and system partitions are in the table
 flash() {
@@ -66,21 +66,26 @@ flash() {
 }
 run() { PATH="$T/bin:$PATH" sh "$script" >"$T/log"; }
 formatted() { [ "$(tr '\n' ' ' < "$T/formatted")" = "$1" ] || { echo "formatted: $(cat "$T/formatted")"; exit 1; }; }
-data=1343488         # end of the 512 MiB system partition
-share=2392064        # 512 MiB later
+share=1343488        # end of the 512 MiB system partition
+old=2392064          # where an earlier layout had SHARE
+start() { cat "$SYS/mmcblk0p3/start"; }
 
-flash; run; formatted "ext4 exfat "
-[ "$(cat "$T/fs.$data")" = ext4 ] && [ "$(cat "$T/fs.$share")" = exfat ]
+flash; run; formatted "exfat "
+[ "$(start)" = $share ] && [ "$(cat "$T/fs.$share")" = exfat ]
+grep -q "bind $MNT/Galla $USERDATA" "$T/mounts"
+[ -d "$MNT/Saves/NES" ] && [ -d "$MNT/States/GBC" ] && [ -d "$MNT/Galla" ]
 : > "$T/formatted"; run; formatted ""            # second boot
-flash; run; formatted ""                         # reflash keeps both
+flash; run; formatted ""                         # reflash keeps it
+
+# a card from an earlier layout keeps its games where they are
+rm "$T"/fs.*; echo exfat > "$T/fs.$old"
+flash; run; formatted ""; [ "$(start)" = $old ]
+# ... unless there is also a SHARE at the new place, which wins
+echo exfat > "$T/fs.$share"; flash; run; [ "$(start)" = $share ]
 
 # leftovers from another use of the card: kept until the user asks
-for at in $data $share; do
-	rm -f "$T"/fs.* "$T/marker"; echo junk > "$T/fs.$at"
-	flash; run
-	[ -e "$SYS/mmcblk0p4" ]; [ "$(cat "$T/fs.$at")" = junk ]
-	touch "$T/marker"; run
-	[ "$(cat "$T/fs.$data")" = ext4 ]; [ "$(cat "$T/fs.$share")" = exfat ]
-	: > "$T/formatted"; run; formatted ""
-done
+rm "$T"/fs.*; echo junk > "$T/fs.$share"
+flash; run; formatted ""; [ "$(cat "$T/fs.$share")" = junk ]
+touch "$T/marker"; run; [ "$(cat "$T/fs.$share")" = exfat ]
+: > "$T/formatted"; run; formatted ""
 echo "mkshare ok"

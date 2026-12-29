@@ -11,11 +11,11 @@ GB)  sys=GB  core=gambatte ;;
 GBC) sys=GBC core=gambatte ;;
 *)   sys=NES core=mesen ;;
 esac
-mkdir -p "$ud/Saves/$sys" "$ud/States/$sys" "$ud/retroarch/remaps" "$ud/retroarch/config" "$SHARE/BIOS"
+mkdir -p "$SHARE/Saves/$sys" "$SHARE/States/$sys" "$ud/retroarch/remaps" "$ud/retroarch/config" "$SHARE/BIOS"
 cfg=$ud/retroarch/retroarch.cfg
 [ -s "$cfg" ] || cp /etc/retroarch.cfg "$cfg"
 printf 'savefile_directory = "%s"\nsavestate_directory = "%s"\n' \
-	"$ud/Saves/$sys" "$ud/States/$sys" >/tmp/system.cfg
+	"$SHARE/Saves/$sys" "$SHARE/States/$sys" >/tmp/system.cfg
 append="/etc/retroarch-fixed.cfg|/tmp/system.cfg"
 
 # The codec starts silent: route it to the headphone output (which also feeds the
