@@ -3,6 +3,11 @@ name: Build image
 on:
   workflow_dispatch:
     inputs:
+      version:
+        description: GallaOS version (letters, numbers, dot, dash, underscore)
+        type: string
+        required: true
+        default: '0.1.0'
       clean:
         description: Build from scratch, ignoring caches
         type: boolean
@@ -21,6 +26,7 @@ jobs:
     timeout-minutes: 180
     env:
       CCACHE_MAXSIZE: 1G
+      GALLAOS_VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v7
 
@@ -93,7 +99,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: gallaos-rewind-pocket1
+          name: gallaos-rewind-pocket1-${{ inputs.version }}
           path: |
             output/images/gallaos-rewind-pocket1.img.gz
             output/images/gallaos-rewind-pocket1.img.sha256

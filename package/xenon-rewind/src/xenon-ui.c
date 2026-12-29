@@ -38,6 +38,10 @@
 #include "xenon-pixel.h"
 #include "xenon-fb.h"
 
+#ifndef GALLAOS_VERSION
+#define GALLAOS_VERSION "dev"                  /* the build passes the real one */
+#endif
+
 #define MARGIN 8
 
 static SDL_Renderer *ren;
@@ -1135,8 +1139,9 @@ static void draw_page(void)
 		struct utsname u;
 		/* the only board built; its device tree spells it "MINILOONG Pocket1" */
 		setting_row(0, "Device", "Miniloong Pocket 1", 0);
-		setting_row(1, "Kernel version", uname(&u) ? "Unknown" : u.release, 0);
-		setting_row(2, "Buildroot version", buildroot_ver, 0);
+		setting_row(1, "GallaOS version", GALLAOS_VERSION, 0);
+		setting_row(2, "Kernel version", uname(&u) ? "Unknown" : u.release, 0);
+		setting_row(3, "Buildroot version", buildroot_ver, 0);
 	}
 }
 

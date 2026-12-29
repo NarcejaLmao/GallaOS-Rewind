@@ -8,6 +8,7 @@
 #   BUILDROOT_DIR  Buildroot tree to use (default: ./.buildroot, cloned if missing)
 #   BR2_DL_DIR     download cache (default: ./dl)
 #   BR2_CCACHE_DIR compiler cache (default: ./.ccache)
+#   GALLAOS_VERSION version shown under Settings > Information (default: dev)
 set -euo pipefail
 
 BUILDROOT_VERSION=2026.08.3
@@ -21,6 +22,9 @@ export BR2_DL_DIR=${BR2_DL_DIR:-$ROOT/dl}
 export BR2_CCACHE_DIR=${BR2_CCACHE_DIR:-$ROOT/.ccache}
 
 die() { echo "build.sh: $*" >&2; exit 1; }
+
+export GALLAOS_VERSION=${GALLAOS_VERSION:-dev}
+case $GALLAOS_VERSION in *[!A-Za-z0-9._-]*) die "bad GALLAOS_VERSION: $GALLAOS_VERSION" ;; esac
 
 [ "$(uname -sm)" = "Linux x86_64" ] || die "needs Linux x86-64"
 case $ROOT in *[[:space:]]*) die "Buildroot cannot build in a path with spaces: $ROOT" ;; esac

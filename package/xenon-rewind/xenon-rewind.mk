@@ -5,7 +5,8 @@ XENON_REWIND_LICENSE = MIT
 XENON_REWIND_DEPENDENCIES = sdl2
 
 define XENON_REWIND_BUILD_CMDS
-	$(TARGET_CC) $(TARGET_CFLAGS) -std=gnu11 $(@D)/xenon-ui.c -o $(@D)/xenon-ui \
+	$(TARGET_CC) $(TARGET_CFLAGS) -std=gnu11 \
+		-DGALLAOS_VERSION='"$(or $(GALLAOS_VERSION),dev)"' $(@D)/xenon-ui.c -o $(@D)/xenon-ui \
 		$(TARGET_LDFLAGS) `$(STAGING_DIR)/usr/bin/sdl2-config --cflags --libs` -lm
 	$(TARGET_CC) $(TARGET_CFLAGS) -std=gnu11 $(@D)/splash.c -o $(@D)/splash $(TARGET_LDFLAGS)
 endef
