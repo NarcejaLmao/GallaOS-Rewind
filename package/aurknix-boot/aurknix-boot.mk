@@ -30,6 +30,10 @@ define AURKNIX_BOOT_INSTALL_TARGET_CMDS
 endef
 
 define AURKNIX_BOOT_INSTALL_IMAGES_CMDS
+	# The initramfs built into this kernel has no /root, which is where the
+	# kernel mounts the system partition. This extra one only adds that folder.
+	rm -rf $(@D)/initrd && mkdir -p $(@D)/initrd/root
+	cd $(@D)/initrd && echo root | cpio -o -H newc -R 0:0 >$(BINARIES_DIR)/initrd.img
 	cp $(@D)/loader.bin $(@D)/KERNEL $(@D)/rk3566-miniloong.dtb $(BINARIES_DIR)/
 	cp $(BR2_EXTERNAL_GALLAOS_REWIND_PATH)/board/miniloong-pocket1/extlinux.conf $(BINARIES_DIR)/
 endef
