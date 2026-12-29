@@ -1069,7 +1069,7 @@ static char led_sent[8];                       /* what the driver was last told 
 
 /* Information rows. To add one, add its name here and its case in info_value(). */
 static const char *const INFO_LABEL[] = {
-	"Device", "Processor", "Memory", "CPU temperature", "GallaOS version", "Build ID",
+	"Device", "Processor", "Memory", "CPU temperature", "Screen", "GallaOS version", "Build ID",
 	"Kernel version", "Buildroot version",
 };
 #define NINFO ((int)(sizeof(INFO_LABEL) / sizeof(*INFO_LABEL)))
@@ -1237,6 +1237,15 @@ static const char *temperature_text(void)
 	return out;
 }
 
+/* The diagonal is fixed; the resolution comes from the framebuffer, turned to
+ * match how the device is held. */
+static const char *screen_text(void)
+{
+	static char out[48];
+	snprintf(out, sizeof(out), "4.0 in, %dx%d", (rot & 1) ? fb_h : fb_w, (rot & 1) ? fb_w : fb_h);
+	return out;
+}
+
 static const char *info_value(int i)
 {
 	static struct utsname u;
@@ -1246,10 +1255,11 @@ static const char *info_value(int i)
 	case 1: return "Rockchip RK3566";
 	case 2: return memory_text();
 	case 3: return temperature_text();
-	case 4: return GALLAOS_VERSION;
-	case 5: return GALLAOS_BUILD_ID;
-	case 6: return uname(&u) ? "Unknown" : u.release;
-	case 7: return buildroot_ver;
+	case 4: return screen_text();
+	case 5: return GALLAOS_VERSION;
+	case 6: return GALLAOS_BUILD_ID;
+	case 7: return uname(&u) ? "Unknown" : u.release;
+	case 8: return buildroot_ver;
 	default: return "";
 	}
 }
