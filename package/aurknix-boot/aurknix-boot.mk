@@ -8,6 +8,8 @@ AURKNIX_BOOT_INSTALL_IMAGES = YES
 
 # Must match the kernel inside the release above.
 AURKNIX_BOOT_MODULE = usr/lib/kernel-overlays/base/lib/modules/6.18.21/rocknix-joypad/rocknix-joypad.ko
+# Awinic chip behind the joystick LEDs
+AURKNIX_BOOT_LED_MODULE = usr/lib/kernel-overlays/base/lib/modules/6.18.21/kernel/drivers/leds/leds-aw200xx.ko
 
 # Image layout: loader in sectors 64-32767, then a 2 GiB FAT boot partition.
 define AURKNIX_BOOT_EXTRACT_CMDS
@@ -16,13 +18,15 @@ define AURKNIX_BOOT_EXTRACT_CMDS
 	dd if=$(@D)/aurknix.img of=$(@D)/loader.bin bs=512 skip=64 count=32704
 	MTOOLS_SKIP_CHECK=1 $(HOST_DIR)/bin/mcopy -i $(@D)/aurknix.img@@16M \
 		::KERNEL ::SYSTEM ::device_trees/rk3566-miniloong.dtb $(@D)/
-	$(HOST_DIR)/bin/unsquashfs -d $(@D)/system $(@D)/SYSTEM $(AURKNIX_BOOT_MODULE)
-	cp $(@D)/system/$(AURKNIX_BOOT_MODULE) $(@D)/
+	$(HOST_DIR)/bin/unsquashfs -d $(@D)/system $(@D)/SYSTEM \
+		$(AURKNIX_BOOT_MODULE) $(AURKNIX_BOOT_LED_MODULE)
+	cp $(@D)/system/$(AURKNIX_BOOT_MODULE) $(@D)/system/$(AURKNIX_BOOT_LED_MODULE) $(@D)/
 	rm -rf $(@D)/aurknix.img $(@D)/SYSTEM $(@D)/system
 endef
 
 define AURKNIX_BOOT_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0644 $(@D)/rocknix-joypad.ko $(TARGET_DIR)/lib/modules/rocknix-joypad.ko
+	$(INSTALL) -D -m 0644 $(@D)/leds-aw200xx.ko $(TARGET_DIR)/lib/modules/leds-aw200xx.ko
 endef
 
 define AURKNIX_BOOT_INSTALL_IMAGES_CMDS

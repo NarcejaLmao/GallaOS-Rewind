@@ -1,6 +1,8 @@
 # proc, sys, /tmp and the boot logo are set up by /init before this runs
 ::sysinit:/bin/sh /usr/bin/mkshare
 ::sysinit:/sbin/insmod /lib/modules/rocknix-joypad.ko
+::sysinit:/sbin/insmod /lib/modules/leds-aw200xx.ko
+::sysinit:echo flow > /sys/class/leds/awinic1/device/rgb_mode
 ::once:/bin/sh /usr/bin/bootlog
 ::respawn:/usr/bin/xenon-ui 2>>/tmp/xenon.log
 ::shutdown:/bin/sh /usr/bin/savelogs
