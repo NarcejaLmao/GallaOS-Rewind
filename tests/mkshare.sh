@@ -8,17 +8,25 @@ T=$(mktemp -d)
 export T SYS="$T/sys" DEV="$T/dev" MNT="$T/mnt" USERDATA="$T/userdata" TMPB="$T/boot" LOG="$T/mkshare.log"
 mkdir "$T/bin"
 stub() { { echo '#!/bin/sh'; cat; } > "$T/bin/$1"; chmod +x "$T/bin/$1"; }
+# Like the real card, which the system is running from: sfdisk refuses to touch
+# it without --no-reread, and a new partition only shows up once partx adds it.
 stub sfdisk <<'X'
-case $1 in
---disk-id) echo 0x52455744 ;;
---append)
-	read -r line
-	n=3
-	start=$(echo "$line" | sed 's/start=\([0-9]*\).*/\1/')
-	size=$(echo "$line" | sed -n 's/.*size=\([0-9]*\).*/\1/p')
-	mkdir "$SYS/mmcblk0p$n"; touch "$DEV/mmcblk0p$n"
-	echo "$start" > "$SYS/mmcblk0p$n/start"; echo "${size:-9000000}" > "$SYS/mmcblk0p$n/size" ;;
+case " $* " in
+*" --disk-id "*) echo 0x52455744 ;;
+*" --append "*)
+	case " $* " in *" --no-reread "*) ;; *) echo "This disk is currently in use" >&2; exit 1 ;; esac
+	cat >"$T/pending" ;;
 esac
+X
+stub partx <<'X'
+[ -f "$T/pending" ] || exit 1
+read -r line <"$T/pending"
+n=3
+start=$(echo "$line" | sed 's/start=\([0-9]*\).*/\1/')
+size=$(echo "$line" | sed -n 's/.*size=\([0-9]*\).*/\1/p')
+mkdir "$SYS/mmcblk0p$n"; touch "$DEV/mmcblk0p$n"
+echo "$start" > "$SYS/mmcblk0p$n/start"; echo "${size:-9000000}" > "$SYS/mmcblk0p$n/size"
+rm "$T/pending"
 X
 stub blkid <<'X'
 all=$*

@@ -57,6 +57,11 @@ br "$DEFCONFIG"
 
 # Buildroot does not notice edits to files in this repository, so redo the
 # parts that come from here. Both are no-ops on a first build.
+# nor that an option was added to a package it has already built
+if compgen -G "$OUTPUT/build/util-linux-*/.stamp_built" >/dev/null &&
+	[ ! -e "$OUTPUT/target/usr/sbin/partx" ] && [ ! -e "$OUTPUT/target/usr/bin/partx" ]; then
+	br util-linux-dirclean
+fi
 if compgen -G "$OUTPUT/build/xenon-rewind-*" >/dev/null; then
 	br xenon-rewind-dirclean
 fi

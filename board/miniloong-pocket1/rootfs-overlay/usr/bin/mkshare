@@ -69,8 +69,13 @@ format() {
 add_part() {
 	say "creating partition $1, do not power off"
 	splash "Setting up card, do not power off" 2>/dev/null
-	echo "$2" | sfdisk --append --wipe never --wipe-partitions never "$card" >/dev/null ||
+	# The system is running from this card, so sfdisk must not insist that it is
+	# idle or ask the kernel to re-read the whole table. partx adds just the new
+	# partition instead. Errors go to the log, which ends up in boot.log.
+	echo "$2" | sfdisk --no-reread --no-tell-kernel --append --wipe never \
+		--wipe-partitions never "$card" >/dev/null 2>>"$LOG" ||
 		die "could not create partition $1"
+	partx --add --nr "$1" "$card" 2>>"$LOG" || die "the kernel did not take partition $1"
 	tries=0
 	until [ -e "${card}p$1" ] && exists "$1"; do
 		tries=$((tries + 1))
