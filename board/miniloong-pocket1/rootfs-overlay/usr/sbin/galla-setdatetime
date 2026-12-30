@@ -1,0 +1,18 @@
+#!/bin/sh
+# Privileged, narrowly-scoped clock setter used by the Xenon frontend.
+# Arguments must be numeric ISO date and 24-hour time; no shell text is evaluated.
+set -eu
+[ "$#" -eq 2 ] || exit 2
+case "$1" in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+    *) exit 2 ;;
+esac
+case "$2" in
+    [0-9][0-9]:[0-9][0-9]:[0-9][0-9]) ;;
+    *) exit 2 ;;
+esac
+# BusyBox date validates the calendar/time values and applies the local time.
+/bin/date -s "$1 $2" >/dev/null
+if command -v hwclock >/dev/null 2>&1; then
+    hwclock -w >/dev/null 2>&1 || true
+fi

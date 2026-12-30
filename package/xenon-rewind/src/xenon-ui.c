@@ -1088,6 +1088,39 @@ static void save_power_settings(void)
 	fclose(f);
 }
 
+/* Date and time are adjusted in Xenon as a frontend action; the privileged
+ * rootfs helper applies the validated timestamp and updates the RTC if present. */
+static void adjust_system_clock(int row, int direction)
+{
+	time_t now = time(NULL);
+	struct tm local;
+	char date[16], clock_text[16], command[128];
+	if (!localtime_r(&now, &local)) return;
+	if (row == 4) local.tm_mday += direction; /* Date: one calendar day */
+	else local.tm_min += direction;           /* Time: one minute */
+	local.tm_isdst = -1;
+	now = mktime(&local);
+	if (now == (time_t)-1 || !localtime_r(&now, &local)) return;
+	if (!strftime(date, sizeof(date), "%Y-%m-%d", &local) ||
+	    !strftime(clock_text, sizeof(clock_text), "%H:%M:%S", &local)) return;
+	snprintf(command, sizeof(command), "/usr/sbin/galla-setdatetime %s %s", date, clock_text);
+	(void)system(command);
+}
+
+static void current_date_label(char *out, size_t size)
+{
+	time_t now = time(NULL); struct tm local;
+	if (!localtime_r(&now, &local) || !strftime(out, size, "%a %d %b %Y", &local))
+		snprintf(out, size, "Unavailable");
+}
+
+static void current_time_label(char *out, size_t size)
+{
+	time_t now = time(NULL); struct tm local;
+	if (!localtime_r(&now, &local) || !strftime(out, size, "%I:%M %p", &local))
+		snprintf(out, size, "Unavailable");
+}
+
 /* The file holds: on, mode, colour, brightness. Older ones hold fewer. */
 static void load_leds(void)
 {
@@ -1245,9 +1278,9 @@ static void settings_key(int a)
 		if (info_sel < info_top) info_top = info_sel;
 		if (info_sel >= info_top + INFO_SHOWN) info_top = info_sel - INFO_SHOWN + 1;
 	}
-	if (group == G_GENERAL) {                   /* timezone, LEDs, idle dim, auto suspend */
+	if (group == G_GENERAL) {                   /* timezone, LEDs, idle dim, auto suspend, date and time */
 		if (a == A_UP && set_row > 0) set_row--;
-		if (a == A_DOWN && set_row < 3) set_row++;
+		if (a == A_DOWN && set_row < 5) set_row++;
 		if (set_row == 0 && a == A_OK) { tz_picker(); return; }
 		if (set_row == 1 && (a == A_OK || a == A_LEFT || a == A_RIGHT)) {
 			leds_on = !leds_on;
@@ -1261,6 +1294,11 @@ static void settings_key(int a)
 			int idx = (timeout_index(*value) + N_TIMEOUTS + d) % N_TIMEOUTS;
 			*value = timeout_values[idx];
 			save_power_settings();
+			return;
+		}
+		if (set_row == 4 || set_row == 5) {
+			int d = a == A_RIGHT || a == A_OK ? 1 : a == A_LEFT ? -1 : 0;
+			if (d) adjust_system_clock(set_row, d);
 		}
 	}
 	if (group == G_CUSTOM) {
@@ -1390,10 +1428,17 @@ static void draw_page(void)
 				    row == tz_sel);
 		}
 	} else if (group == G_GENERAL) {
+		char date_label[32], time_label[24];
+		current_date_label(date_label, sizeof(date_label));
+		current_time_label(time_label, sizeof(time_label));
 		setting_row(0, "Time zone", tz_label(tz_name), set_row == 0);
 		setting_row(1, "Enable Joystick LEDs", leds_on ? "On" : "Off", set_row == 1);
 		setting_row(2, "Display idle dim", timeout_labels[timeout_index(dim_timeout)], set_row == 2);
 		setting_row(3, "Auto suspend", timeout_labels[timeout_index(suspend_timeout)], set_row == 3);
+		setting_row(4, "Date", date_label, set_row == 4);
+		setting_row(5, "Time", time_label, set_row == 5);
+		if (set_row == 4 || set_row == 5)
+			text("LEFT/RIGHT: adjust", 1, K_DIM, LW / 2, 151, T_C, 255);
 	} else if (group == G_CUSTOM) {
 		setting_row(0, "Joystick LED mode", MODE_LABEL[led_mode], set_row == 0);
 		int colored = led_mode != M_RAINBOW;
