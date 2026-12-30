@@ -81,7 +81,13 @@ start() { cat "$SYS/mmcblk0p3/start"; }
 flash; run; formatted "exfat "
 [ "$(start)" = $share ] && [ "$(cat "$T/fs.$share")" = exfat ]
 grep -q "bind $MNT/Galla $USERDATA" "$T/mounts"
-[ -d "$MNT/Saves/NES" ] && [ -d "$MNT/States/GBC" ] && [ -d "$MNT/Roms/GBA" ] && [ -d "$MNT/Roms/SNES" ] && [ -d "$MNT/Roms/VB" ] && [ -d "$MNT/Roms/PSX" ] && [ -d "$MNT/Galla" ]
+[ -d "$MNT/Galla" ]
+for sys in NES GB GBC GBA SNES MegaDrive Sega32X SegaCD MasterSystem GameGear SG1000 PICO MSX VB PSX; do
+	[ -d "$MNT/Roms/$sys" ]
+	[ -d "$MNT/Artwork/$sys" ]
+	[ -d "$MNT/Saves/$sys" ]
+	[ -d "$MNT/States/$sys" ]
+done
 : > "$T/formatted"; run; formatted ""            # second boot
 flash; run; formatted ""                         # reflash keeps it
 

@@ -1114,7 +1114,7 @@ enum { G_GENERAL, G_CUSTOM, G_INFO, NGROUP };
 static const char *const GROUP_LABEL[NGROUP] = {
     "General Settings", "Customizability", "Information"
 };
-#define INFO_SHOWN 9
+#define INFO_SHOWN 7
 static const char *const INFO_LABEL[] = {
     "Device", "Kernel", "Buildroot", "Processor", "Memory",
     "Temperature", "Display", "GallaOS", "Build ID"
@@ -1416,18 +1416,15 @@ static void setting_row(int i, int count, const char *label, const char *value, 
 	 * fixed 22px pitch left a large unused block above the footer on short
 	 * settings pages and showed too few Information rows. */
 	const int first_y = 52;
-	const int row_h = 16;
+	const int row_h = 18;
 	const int last_y = FOOT_Y - 8 - row_h;
-	/* Use one evenly-spaced layout for each page, stretching shorter lists
-	 * through the panel while allowing all nine information rows to fit. */
 	int pitch = count > 1 ? (last_y - first_y) / (count - 1) : 22;
-	if (pitch < row_h) pitch = row_h;
 	int y = first_y + i * pitch;
 	Col c = selected ? K_WHITE : K_DIM;
-	pbox(MARGIN, y, LW - 2 * MARGIN, row_h, selected ? K_RED : K_PANEL, selected ? K_WHITE : K_REDM);
-	if (!value) { text(label, 1, c, LW / 2, y + 4, T_C, 255); return; }
-	text(label, 1, c, MARGIN + 8, y + 4, T_L, 255);
-	text(value, 1, c, LW - MARGIN - 8, y + 4, T_R, 255);
+	pbox(MARGIN, y, LW - 2 * MARGIN, 18, selected ? K_RED : K_PANEL, selected ? K_WHITE : K_REDM);
+	if (!value) { text(label, 1, c, LW / 2, y + 5, T_C, 255); return; }
+	text(label, 1, c, MARGIN + 8, y + 5, T_L, 255);
+	text(value, 1, c, LW - MARGIN - 8, y + 5, T_R, 255);
 }
 
 static int info_open(void) { return page == E_SETTINGS && group == G_INFO; }
