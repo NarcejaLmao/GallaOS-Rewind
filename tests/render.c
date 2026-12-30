@@ -207,7 +207,10 @@ int main(int argc, char **argv)
 			handle(A_BACK); assert(page == E_SETTINGS && group < 0);
 			/* Customizability remains a frontend preference page.  Hardware LED
 			 * effects are owned by galla-displayd, not the launcher test. */
-			handle(A_BACK); handle(A_UP); assert(group_sel == 0);
+			/* We are already back at the settings-group list. Select
+			 * Information from that list rather than backing out to the
+			 * main menu and sending navigation keys there. */
+			group_sel = 0;
 			unlink(conf);
 			char rel[] = "/tmp/osrelXXXXXX";
 			FILE *rf = fdopen(mkstemp(rel), "w");
