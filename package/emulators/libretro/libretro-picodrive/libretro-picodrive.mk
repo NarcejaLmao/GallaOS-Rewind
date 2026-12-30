@@ -8,9 +8,11 @@ LIBRETRO_PICODRIVE_LICENSE_FILES = COPYING
 
 # The target is RK3566 (AArch64). Disable the SH-2 dynarec here rather than
 # allowing Makefile.libretro to infer the build host's x86 architecture.
+# Use stdio for PicoDrive's MP3 decoder: its vendored dr_mp3 VFS adapter
+# incorrectly assigns fopen64() (FILE *) to an RFILE * handle.
 define LIBRETRO_PICODRIVE_BUILD_CMDS
 	$(TARGET_CONFIGURE_OPTS) $(MAKE) -C $(@D) -f Makefile.libretro \
-		platform=unix use_sh2drc=0
+		platform=unix use_sh2drc=0 USE_LIBRETRO_VFS=0
 endef
 
 define LIBRETRO_PICODRIVE_INSTALL_TARGET_CMDS
