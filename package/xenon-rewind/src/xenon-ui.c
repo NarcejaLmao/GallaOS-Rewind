@@ -1375,12 +1375,6 @@ static void draw_page(void)
 	} else if (group == G_GENERAL) {
 		setting_row(0, "Time zone", tz_label(tz_name), set_row == 0);
 		setting_row(1, "Enable Joystick LEDs", leds_on ? "On" : "Off", set_row == 1);
-		char when[48];
-		time_t now = time(NULL);
-		struct tm lt;
-		localtime_r(&now, &lt);
-		strftime(when, sizeof(when), "%a %d %b %Y  %I:%M %p", &lt);
-		text(when, 1, K_DIM, LW / 2, 130, T_C, 255);
 	} else if (group == G_CUSTOM) {
 		setting_row(0, "Joystick LED mode", MODE_LABEL[led_mode], set_row == 0);
 		int colored = led_mode != M_RAINBOW;
