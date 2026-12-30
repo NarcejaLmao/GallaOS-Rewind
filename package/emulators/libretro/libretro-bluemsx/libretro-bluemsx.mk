@@ -1,5 +1,7 @@
 # blueMSX is the cycle-accurate Libretro core for the MSX family.
-LIBRETRO_BLUEMSX_VERSION = master
+# Pin to an upstream commit: Buildroot cannot resolve the moving "master"
+# branch as a source archive and falls back to a non-existent sources.buildroot.net URL.
+LIBRETRO_BLUEMSX_VERSION = 1f6b5b393df17e746bec118902b1d1f6ed3e4109
 LIBRETRO_BLUEMSX_SITE = https://github.com/libretro/blueMSX-libretro.git
 LIBRETRO_BLUEMSX_SITE_METHOD = git
 LIBRETRO_BLUEMSX_GIT_SUBMODULES = YES
