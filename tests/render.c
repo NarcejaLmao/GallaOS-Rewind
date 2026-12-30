@@ -13,7 +13,8 @@ static void write_art(const char *name, int w, int h)
 	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 24, SDL_PIXELFORMAT_BGR24);
 	assert(s);
 	SDL_FillRect(s, NULL, SDL_MapRGB(s->format, 0, 160, 255));
-	snprintf(p, sizeof(p), "%s/%s", art_dir, name);
+	int n = snprintf(p, sizeof(p), "%s/%s", art_dir, name);
+	assert(n > 0 && (size_t)n < sizeof(p));
 	assert(!SDL_SaveBMP(s, p));
 	SDL_FreeSurface(s);
 }
@@ -128,16 +129,17 @@ int main(int argc, char **argv)
 			present();
 			dump(argv[3], fb, W, H);
 			handle(A_BACK); assert(!in_list && page == E_GAMES);
-			/* the other systems: each lists only its own kinds of file */
-			assert(sys == 0 && has_games[1] && has_games[2] && has_games[3] && has_games[4] && has_games[5] && has_games[6]);
-			handle(A_DOWN); assert(sys == 1 && nroms == 2 && strstr(rom_dir, "/GB"));
-			handle(A_DOWN); assert(sys == 2 && nroms == 1 && strstr(art_dir, "/GBC"));
-			handle(A_DOWN); assert(sys == 3 && nroms == 1 && strstr(rom_dir, "/GBA"));
-			handle(A_DOWN); assert(sys == 4 && nroms == 1 && strstr(rom_dir, "/SNES"));
-			handle(A_DOWN); assert(sys == 5 && nroms == 1 && strstr(rom_dir, "/VB"));
-			handle(A_DOWN); assert(sys == 6 && nroms == 1 && strstr(rom_dir, "/PSX"));
-			handle(A_DOWN); assert(sys == 6);
-			handle(A_UP); handle(A_UP); handle(A_UP); handle(A_UP); handle(A_UP); handle(A_UP); assert(sys == 0 && nroms == 2 && rom_sel == 1);
+			/* Every supported system is discovered by its directory, not a hard-coded index. */
+			static const char *expected[] = { "GB", "GBC", "GBA", "SNES", "MegaDrive", "SegaCD", "MasterSystem", "GameGear", "SG1000", "PICO", "VB", "PSX" };
+			assert(sys == 0 && nroms == 2);
+			for (size_t k = 0; k < sizeof(expected) / sizeof(expected[0]); k++) {
+				int index = -1;
+				for (int j = 0; j < NSYS; j++) if (!strcmp(SYSTEMS[j].dir, expected[k])) { index = j; break; }
+				assert(index >= 0 && has_games[index]);
+				select_system(index);
+				assert(nroms > 0 && strstr(rom_dir, expected[k]));
+			}
+			select_system(0); assert(nroms == 2 && rom_sel == 1);
 			handle(A_BACK);
 			/* favorites: Y adds, the list opens it, Y again removes it */
 			assert(code_to_action(BTN_WEST) == A_FAV);
@@ -177,11 +179,14 @@ int main(int argc, char **argv)
 			sel = E_APPS; handle(A_RIGHT);
 			assert(!handle(A_OK) && page == E_SETTINGS);
 			/* General > joystick LEDs: applied and remembered */
-			char conf[] = "/tmp/ledcfgXXXXXX";
-			close(mkstemp(conf));
-			led_file = conf;
+			char dev[] = "/tmp/ledXXXXXX", conf[] = "/tmp/ledcfgXXXXXX", got[8] = "";
+			close(mkstemp(dev)); close(mkstemp(conf));
+			led_dev = dev; led_file = conf;
 			handle(A_OK); assert(group == G_GENERAL && leds_on);
 			handle(A_DOWN); handle(A_OK); assert(!leds_on);
+			FILE *lf = fopen(dev, "r");
+			assert(lf && fgets(got, sizeof(got), lf) && !strcmp(got, "off"));
+			fclose(lf);
 			leds_on = 1; load_leds(); assert(!leds_on);
 			draw_frame(1 / 30.f, 2.f, 2000);
 			present(); dump("/tmp/settings.ppm", fb, W, H);
@@ -197,9 +202,44 @@ int main(int argc, char **argv)
 			draw_frame(1 / 30.f, 2.f, 2000); present(); dump("/tmp/general.ppm", fb, W, H);
 			unlink(zone);
 			handle(A_BACK); assert(page == E_SETTINGS && group < 0);
-			/* Customizability remains a UI preference page; hardware output is
-			 * deliberately owned by galla-displayd, not by Xenon. */
+			/* Customizability: the colour row only for single-colour modes */
+			leds_on = 1; handle(A_DOWN); handle(A_OK);
+			assert(group == G_CUSTOM && led_mode == M_RAINBOW);
+			/* rainbow: brightness sits under the mode and dims every channel */
+			char leds[] = "/tmp/ledsXXXXXX", one[64], dim[80], val[8] = "";
+			assert(mkdtemp(leds));
+			snprintf(one, sizeof(one), "%s/awinic1", leds);
+			snprintf(dim, sizeof(dim), "%s/dim", one);
+			assert(!mkdir(one, 0700));
+			led_class = leds;
+			handle(A_DOWN); assert(set_row == 2);
+			handle(A_LEFT); assert(led_bright == 90 && !strcmp(led_sent, "flow"));
+			FILE *df = fopen(dim, "r");
+			assert(df && fgets(val, sizeof(val), df) && !strcmp(val, "34"));
+			fclose(df);
+			handle(A_RIGHT); assert(led_bright == 100);
+			df = fopen(dim, "r");
+			assert(df && fgets(val, sizeof(val), df) && !strcmp(val, "auto"));
+			fclose(df);
+			handle(A_UP); assert(set_row == 0);
+			unlink(dim); rmdir(one); rmdir(leds);
+			handle(A_RIGHT); handle(A_DOWN); handle(A_RIGHT);
+			assert(led_mode == M_SOLID && set_row == 1 && !strcmp(led_sent, "00ff00"));
+			handle(A_UP); handle(A_RIGHT); assert(led_mode == M_BLINK);
+			update_leds(0);    assert(!strcmp(led_sent, "00ff00"));
+			update_leds(1000); assert(!strcmp(led_sent, "000000"));
+			handle(A_RIGHT); update_leds(2000); assert(led_mode == M_BREATHE && !strcmp(led_sent, "00ff00"));
+			led_mode = led_color = 0; load_leds(); assert(led_mode == M_BREATHE && led_color == 1);
+			/* brightness: third row, wraps, dims the colour and is remembered */
+			handle(A_RIGHT); handle(A_RIGHT); assert(led_mode == M_SOLID);
+			handle(A_DOWN); handle(A_DOWN); handle(A_DOWN); assert(set_row == 2 && led_bright == 100);
+			handle(A_RIGHT); assert(led_bright == 10 && !strcmp(led_sent, "001900"));
+			handle(A_LEFT); handle(A_LEFT); assert(led_bright == 90 && !strcmp(led_sent, "00e500"));
+			led_bright = 100; load_leds(); assert(led_bright == 90);
+			draw_frame(1 / 30.f, 2.f, 2000);
+			present(); dump("/tmp/custom.ppm", fb, W, H);
 			handle(A_BACK); handle(A_UP); assert(group_sel == 0);
+			unlink(dev); unlink(conf);
 			char rel[] = "/tmp/osrelXXXXXX";
 			FILE *rf = fdopen(mkstemp(rel), "w");
 			fputs("NAME=Buildroot\nVERSION=2025.02-gabc\nVERSION_ID=2025.02\n", rf);
@@ -239,7 +279,7 @@ int main(int argc, char **argv)
 	assert(!handle(A_BACK) && confirm == -1);
 	handle(A_RIGHT); assert(sel == E_POWEROFF);
 	handle(A_RIGHT); assert(sel == E_GAMES);
-	assert(code_to_action(KEY_POWER) == A_NONE); /* galla-powerd owns the physical power key */
+	handle(A_POWER); assert(confirm == E_POWEROFF);
 	assert(code_to_action(0x131) == A_OK && code_to_action(0x130) == A_BACK);
 	puts("ok");
 	return 0;

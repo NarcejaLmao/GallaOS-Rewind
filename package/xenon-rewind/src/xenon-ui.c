@@ -1045,22 +1045,6 @@ static int volume_key(int a)
  * their persisted policy; galla-powerd observes input system-wide. */
 /* ------------------------------------------------------------- settings */
 
-/* Settings navigation state shared by the launcher screens. */
-enum { G_GENERAL, G_CUSTOM, G_INFO, NGROUP };
-static const char *const GROUP_LABEL[NGROUP] = {
-	"General Settings", "Customizability", "Information"
-};
-static int group = -1, group_sel, info_sel, info_top;
-#define INFO_SHOWN 5
-#define NINFO 9
-static const char *const INFO_LABEL[NINFO] = {
-	"Device", "Kernel", "Buildroot", "Platform", "Memory", "Temperature",
-	"Display", "GallaOS version", "Build ID"
-};
-static const char *led_file = "/userdata/joystick-leds";
-static const char *os_release = "/etc/os-release";
-static char buildroot_ver[32] = "Unknown";
-
 /* LED preferences are UI-owned data; galla-displayd applies them to hardware. */
 static int leds_on = 1;
 enum { M_RAINBOW, M_SOLID, M_BLINK, M_BREATHE, NMODE };
@@ -1119,8 +1103,10 @@ static void adjust_system_clock(int row, int direction)
 	if (now == (time_t)-1 || !localtime_r(&now, &local)) return;
 	if (!strftime(date, sizeof(date), "%Y-%m-%d", &local) ||
 	    !strftime(clock_text, sizeof(clock_text), "%H:%M:%S", &local)) return;
-	snprintf(command, sizeof(command), "/usr/sbin/galla-setdatetime %s %s", date, clock_text);
-	(void)system(command);
+	int n = snprintf(command, sizeof(command), "/usr/sbin/galla-setdatetime %s %s", date, clock_text);
+	if (n <= 0 || (size_t)n >= sizeof(command)) return;
+	int status = system(command);
+	if (status != 0) fprintf(stderr, "galla-setdatetime failed (status %d)\n", status);
 }
 
 static void current_date_label(char *out, size_t size)
