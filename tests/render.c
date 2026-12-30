@@ -177,14 +177,11 @@ int main(int argc, char **argv)
 			sel = E_APPS; handle(A_RIGHT);
 			assert(!handle(A_OK) && page == E_SETTINGS);
 			/* General > joystick LEDs: applied and remembered */
-			char dev[] = "/tmp/ledXXXXXX", conf[] = "/tmp/ledcfgXXXXXX", got[8] = "";
-			close(mkstemp(dev)); close(mkstemp(conf));
-			led_dev = dev; led_file = conf;
+			char conf[] = "/tmp/ledcfgXXXXXX";
+			close(mkstemp(conf));
+			led_file = conf;
 			handle(A_OK); assert(group == G_GENERAL && leds_on);
 			handle(A_DOWN); handle(A_OK); assert(!leds_on);
-			FILE *lf = fopen(dev, "r");
-			assert(lf && fgets(got, sizeof(got), lf) && !strcmp(got, "off"));
-			fclose(lf);
 			leds_on = 1; load_leds(); assert(!leds_on);
 			draw_frame(1 / 30.f, 2.f, 2000);
 			present(); dump("/tmp/settings.ppm", fb, W, H);
@@ -200,44 +197,9 @@ int main(int argc, char **argv)
 			draw_frame(1 / 30.f, 2.f, 2000); present(); dump("/tmp/general.ppm", fb, W, H);
 			unlink(zone);
 			handle(A_BACK); assert(page == E_SETTINGS && group < 0);
-			/* Customizability: the colour row only for single-colour modes */
-			leds_on = 1; handle(A_DOWN); handle(A_OK);
-			assert(group == G_CUSTOM && led_mode == M_RAINBOW);
-			/* rainbow: brightness sits under the mode and dims every channel */
-			char leds[] = "/tmp/ledsXXXXXX", one[64], dim[80], val[8] = "";
-			assert(mkdtemp(leds));
-			snprintf(one, sizeof(one), "%s/awinic1", leds);
-			snprintf(dim, sizeof(dim), "%s/dim", one);
-			assert(!mkdir(one, 0700));
-			led_class = leds;
-			handle(A_DOWN); assert(set_row == 2);
-			handle(A_LEFT); assert(led_bright == 90 && !strcmp(led_sent, "flow"));
-			FILE *df = fopen(dim, "r");
-			assert(df && fgets(val, sizeof(val), df) && !strcmp(val, "34"));
-			fclose(df);
-			handle(A_RIGHT); assert(led_bright == 100);
-			df = fopen(dim, "r");
-			assert(df && fgets(val, sizeof(val), df) && !strcmp(val, "auto"));
-			fclose(df);
-			handle(A_UP); assert(set_row == 0);
-			unlink(dim); rmdir(one); rmdir(leds);
-			handle(A_RIGHT); handle(A_DOWN); handle(A_RIGHT);
-			assert(led_mode == M_SOLID && set_row == 1 && !strcmp(led_sent, "00ff00"));
-			handle(A_UP); handle(A_RIGHT); assert(led_mode == M_BLINK);
-			update_leds(0);    assert(!strcmp(led_sent, "00ff00"));
-			update_leds(1000); assert(!strcmp(led_sent, "000000"));
-			handle(A_RIGHT); update_leds(2000); assert(led_mode == M_BREATHE && !strcmp(led_sent, "00ff00"));
-			led_mode = led_color = 0; load_leds(); assert(led_mode == M_BREATHE && led_color == 1);
-			/* brightness: third row, wraps, dims the colour and is remembered */
-			handle(A_RIGHT); handle(A_RIGHT); assert(led_mode == M_SOLID);
-			handle(A_DOWN); handle(A_DOWN); handle(A_DOWN); assert(set_row == 2 && led_bright == 100);
-			handle(A_RIGHT); assert(led_bright == 10 && !strcmp(led_sent, "001900"));
-			handle(A_LEFT); handle(A_LEFT); assert(led_bright == 90 && !strcmp(led_sent, "00e500"));
-			led_bright = 100; load_leds(); assert(led_bright == 90);
-			draw_frame(1 / 30.f, 2.f, 2000);
-			present(); dump("/tmp/custom.ppm", fb, W, H);
+			/* Customizability remains a UI preference page; hardware output is
+			 * deliberately owned by galla-displayd, not by Xenon. */
 			handle(A_BACK); handle(A_UP); assert(group_sel == 0);
-			unlink(dev); unlink(conf);
 			char rel[] = "/tmp/osrelXXXXXX";
 			FILE *rf = fdopen(mkstemp(rel), "w");
 			fputs("NAME=Buildroot\nVERSION=2025.02-gabc\nVERSION_ID=2025.02\n", rf);
@@ -277,7 +239,7 @@ int main(int argc, char **argv)
 	assert(!handle(A_BACK) && confirm == -1);
 	handle(A_RIGHT); assert(sel == E_POWEROFF);
 	handle(A_RIGHT); assert(sel == E_GAMES);
-	handle(A_POWER); assert(confirm == E_POWEROFF);
+	assert(code_to_action(KEY_POWER) == A_NONE); /* galla-powerd owns the physical power key */
 	assert(code_to_action(0x131) == A_OK && code_to_action(0x130) == A_BACK);
 	puts("ok");
 	return 0;

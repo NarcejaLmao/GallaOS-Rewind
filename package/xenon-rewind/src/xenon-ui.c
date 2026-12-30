@@ -1045,6 +1045,22 @@ static int volume_key(int a)
  * their persisted policy; galla-powerd observes input system-wide. */
 /* ------------------------------------------------------------- settings */
 
+/* Settings navigation state shared by the launcher screens. */
+enum { G_GENERAL, G_CUSTOM, G_INFO, NGROUP };
+static const char *const GROUP_LABEL[NGROUP] = {
+	"General Settings", "Customizability", "Information"
+};
+static int group = -1, group_sel, info_sel, info_top;
+#define INFO_SHOWN 5
+#define NINFO 9
+static const char *const INFO_LABEL[NINFO] = {
+	"Device", "Kernel", "Buildroot", "Platform", "Memory", "Temperature",
+	"Display", "GallaOS version", "Build ID"
+};
+static const char *led_file = "/userdata/joystick-leds";
+static const char *os_release = "/etc/os-release";
+static char buildroot_ver[32] = "Unknown";
+
 /* LED preferences are UI-owned data; galla-displayd applies them to hardware. */
 static int leds_on = 1;
 enum { M_RAINBOW, M_SOLID, M_BLINK, M_BREATHE, NMODE };
