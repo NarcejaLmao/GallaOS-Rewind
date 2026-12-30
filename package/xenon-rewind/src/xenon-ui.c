@@ -914,7 +914,7 @@ static void present(void)
 
 /* ---------------------------------------------------------------- input */
 
-enum { A_NONE, A_LEFT, A_RIGHT, A_OK, A_BACK, A_UP, A_DOWN, A_VOLUP, A_VOLDOWN, A_FAV };
+enum { A_NONE, A_LEFT, A_RIGHT, A_OK, A_BACK, A_UP, A_DOWN, A_VOLUP, A_VOLDOWN, A_FAV, A_POWER };
 
 #define MAXIN 16
 static int in_fd[MAXIN], stick_dir[MAXIN], stick_y[MAXIN];
@@ -962,7 +962,7 @@ static int code_to_action(int code)
 	case BTN_EAST:  case BTN_START: case KEY_ENTER: return A_OK;      /* A */
 	case BTN_SOUTH: case KEY_ESC:   return A_BACK;                    /* B */
 	case BTN_WEST:  return A_FAV;                                     /* Y */
-	case KEY_POWER: return A_NONE; /* handled by the system galla-powerd service */
+	case KEY_POWER: return A_POWER; /* confirmed by the system power flow */
 	case KEY_VOLUMEUP:   return A_VOLUP;
 	case KEY_VOLUMEDOWN: return A_VOLDOWN;
 	default: return A_NONE;
@@ -1044,6 +1044,23 @@ static int volume_key(int a)
 /* Idle dimming and automatic suspend are system services. Xenon only edits
  * their persisted policy; galla-powerd observes input system-wide. */
 /* ------------------------------------------------------------- settings */
+
+/* Settings navigation state.  Keep these in the frontend; hardware policy is
+ * applied by the dedicated galla-displayd/galla-powerd services. */
+enum { G_GENERAL, G_CUSTOM, G_INFO, NGROUP };
+static const char *const GROUP_LABEL[NGROUP] = {
+    "General Settings", "Customizability", "Information"
+};
+#define INFO_SHOWN 5
+static const char *const INFO_LABEL[] = {
+    "Device", "Kernel", "Buildroot", "Processor", "Memory",
+    "Temperature", "Display", "GallaOS", "Build ID"
+};
+#define NINFO ((int)(sizeof(INFO_LABEL) / sizeof(INFO_LABEL[0])))
+static int group = -1, group_sel, info_sel, info_top;
+static const char *led_file = "/userdata/joystick-leds";
+static const char *os_release = "/etc/os-release";
+static char buildroot_ver[32] = "Unknown";
 
 /* LED preferences are UI-owned data; galla-displayd applies them to hardware. */
 static int leds_on = 1;
@@ -1468,6 +1485,7 @@ static void show_message(const char *msg)
 static int handle(int a)
 {
 	if (volume_key(a)) return 0;
+	if (a == A_POWER) { confirm = E_POWEROFF; return 0; }
 	if (confirm >= 0) {
 		if (a == A_OK) return 1;
 		if (a == A_BACK) confirm = -1;
