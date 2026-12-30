@@ -1058,7 +1058,7 @@ static const char *const INFO_LABEL[] = {
 };
 #define NINFO ((int)(sizeof(INFO_LABEL) / sizeof(INFO_LABEL[0])))
 static int group = -1, group_sel, info_sel, info_top;
-static const char *led_file = "/userdata/joystick-leds";
+static const char *led_file = "/userdata/leds"; /* shared with galla-displayd */
 static const char *os_release = "/etc/os-release";
 static char buildroot_ver[32] = "Unknown";
 

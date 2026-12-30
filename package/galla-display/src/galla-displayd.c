@@ -36,12 +36,13 @@ static void read_config(void)
     fclose(f);
 }
 
-static void write_value(const char *path, const char *value)
+static int write_value(const char *path, const char *value)
 {
     FILE *f = fopen(path, "w");
-    if (!f) return;
-    fputs(value, f);
-    fclose(f);
+    if (!f) return 0;
+    int ok = fputs(value, f) >= 0;
+    if (fclose(f) != 0) ok = 0;
+    return ok;
 }
 
 static int screen_state(void)
@@ -81,14 +82,16 @@ static void update_leds(int state, unsigned long ms)
     if (dim != dim_sent) {
         DIR *d = opendir(LED_ROOT);
         struct dirent *e;
+        int applied = 0;
         while (d && (e = readdir(d))) if (!strncmp(e->d_name, "awinic", 6)) {
-            char path[512];
+            char path[512], value[16];
             snprintf(path, sizeof(path), "%s/%s/dim", LED_ROOT, e->d_name);
-            if (dim < 0) write_value(path, "auto");
-            else { char value[16]; snprintf(value, sizeof(value), "%d", dim); write_value(path, value); }
+            if (dim < 0) applied |= write_value(path, "auto");
+            else { snprintf(value, sizeof(value), "%d", dim); applied |= write_value(path, value); }
         }
         if (d) closedir(d);
-        dim_sent = dim;
+        /* Keep retrying until sysfs is present and accepts the setting. */
+        if (applied) dim_sent = dim;
     }
     int level = 255;
     if (led_mode == BLINK) level = (ms / 1000) & 1 ? 0 : 255;
@@ -103,8 +106,12 @@ static void update_leds(int state, unsigned long ms)
                  (c >> 8 & 255) * level / 255, (c & 255) * level / 255);
     }
     if (strcmp(mode, mode_sent)) {
-        write_value("/sys/class/leds/awinic1/device/rgb_mode", mode);
-        snprintf(mode_sent, sizeof(mode_sent), "%s", mode);
+        char path[512];
+        snprintf(path, sizeof(path), "%s/awinic1/device/rgb_mode", LED_ROOT);
+        /* Do not cache a failed write: the LED driver may appear after this
+         * daemon starts, and failed writes must be retried on later passes. */
+        if (write_value(path, mode))
+            snprintf(mode_sent, sizeof(mode_sent), "%s", mode);
     }
 }
 
