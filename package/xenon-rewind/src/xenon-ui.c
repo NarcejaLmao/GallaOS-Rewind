@@ -1068,8 +1068,8 @@ static char led_sent[8];                       /* what the driver was last told 
 
 /* Information rows. To add one, add its name here and its case in info_value(). */
 static const char *const INFO_LABEL[] = {
-	"Device", "Processor", "Memory", "CPU temperature", "Screen", "GallaOS version", "Build ID",
-	"Kernel version", "Buildroot version",
+	"Device", "Kernel version", "Buildroot version", "Processor", "Memory", "CPU temperature",
+	"Screen", "GallaOS version", "Build ID",
 };
 #define NINFO ((int)(sizeof(INFO_LABEL) / sizeof(*INFO_LABEL)))
 #define INFO_SHOWN 7                           /* rows that fit above the footer */
@@ -1287,14 +1287,14 @@ static const char *info_value(int i)
 	switch (i) {
 	/* the only board built; its device tree spells it "MINILOONG Pocket1" */
 	case 0: return "Miniloong Pocket 1";
-	case 1: return "Rockchip RK3566";
-	case 2: return memory_text();
-	case 3: return temperature_text();
-	case 4: return screen_text();
-	case 5: return GALLAOS_VERSION;
-	case 6: return GALLAOS_BUILD_ID;
-	case 7: return uname(&u) ? "Unknown" : u.release;
-	case 8: return buildroot_ver;
+	case 1: return uname(&u) ? "Unknown" : u.release;
+	case 2: return buildroot_ver;
+	case 3: return "Rockchip RK3566";
+	case 4: return memory_text();
+	case 5: return temperature_text();
+	case 6: return screen_text();
+	case 7: return GALLAOS_VERSION;
+	case 8: return GALLAOS_BUILD_ID;
 	default: return "";
 	}
 }
