@@ -41,10 +41,7 @@ static void put(const char *dir, const char *attr, const char *val)
 	fclose(f);
 }
 
-static Uint32 clk;
-static int sample_after(Uint32 ms) { clk += ms; batt_next = 0; update_battery(clk); return batt_pct; }
-static int sample(void) { return sample_after(5000); }
-static int fresh(void) { batt_pct = -1; batt_chg = 0; return sample(); }
+static int sample(void) { batt_next = 0; update_battery(0); return batt_pct; }
 
 static void test_battery(void)
 {
@@ -53,53 +50,18 @@ static void test_battery(void)
 	snprintf(p, sizeof(p), "%s/battery", dir);
 	assert(!mkdir(p, 0700));
 	power_root = dir;
-	assert(voltage_pct(3000000) == 0 && voltage_pct(3878000) == 50 && voltage_pct(4300000) == 100);
 	put(dir, "type", "Battery\n");
 	put(dir, "status", "Discharging\n");
 	put(dir, "capacity", "12\n");
-	assert(fresh() == 12);                  /* no voltage: kernel's figure */
-	put(dir, "voltage_avg", "3787000\n");
-	put(dir, "current_avg", "-1000000\n");  /* 91 mV of sag */
-	assert(fresh() == 50);
-	put(dir, "voltage_avg", "3830000\n");   /* a little higher: held */
-	assert(sample() == 50);
-	put(dir, "voltage_avg", "3600000\n");   /* lower: 1% at a time */
-	assert(sample() == 49);
-	assert(sample_after(1000) == 49);       /* and only every 5 s */
-	put(dir, "voltage_avg", "3787000\n");
-	assert(fresh() == 50);
-	put(dir, "voltage_avg", "3600000\n");
-	for (int i = 0; i < 8; i++) sample();
-	assert(batt_pct <= 44);
-	put(dir, "voltage_avg", "3787000\n");  /* the dip passes: recovers */
-	for (int i = 0; i < 60; i++) sample();
-	assert(batt_pct >= 48);
-	assert(fresh() == 50);
-
-	/* plugging in shows at once, without the voltage jump */
-	put(dir, "charge_full_design", "4000000\n");
-	put(dir, "charge_now", "1000000\n");
+	assert(sample() == 12 && !batt_chg);
+	put(dir, "voltage_avg", "4300000\n");   /* voltage is not used */
+	assert(sample() == 12);
+	put(dir, "capacity", "57\n");
 	put(dir, "status", "Charging\n");
-	put(dir, "voltage_avg", "4300000\n");
-	put(dir, "current_avg", "1500000\n");
-	assert(sample_after(500) == 50 && batt_chg);
-	put(dir, "charge_now", "1080000\n");    /* 2% more charge */
-	assert(sample() == 51);
-	assert(sample() == 52);
-	assert(sample() == 52);
-	put(dir, "charge_now", "900000\n");     /* counter reset: never falls */
-	assert(sample() == 52);
-	put(dir, "charge_now", "1400000\n");
-	assert(sample_after(60000) == 60);      /* back from a game: up to date */
+	assert(sample() == 57 && batt_chg);
+	put(dir, "capacity", "100\n");
 	put(dir, "status", "Full\n");
 	assert(sample() == 100 && !batt_chg);
-
-	/* no charge counter: voltage, never 100 until full */
-	char q[PATH_MAX + 32];
-	snprintf(q, sizeof(q), "%s/battery/charge_now", dir);
-	assert(!unlink(q));
-	put(dir, "status", "Charging\n");
-	assert(fresh() == 99 && batt_chg);
 }
 
 int main(int argc, char **argv)

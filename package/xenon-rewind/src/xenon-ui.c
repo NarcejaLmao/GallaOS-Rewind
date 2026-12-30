@@ -262,27 +262,8 @@ static void draw_background(float dt, float t)
 }
 
 static int batt_pct = -1, batt_chg;
-static Uint32 batt_next, batt_time;       /* next status poll, last percentage */
-static int batt_uv = -1;                  /* smoothed resting voltage */
-static long long batt_anchor_uah = -1;    /* charge counter and percentage */
-static int batt_anchor_pct;               /* when charging began */
+static Uint32 batt_next;                   /* next status poll */
 static const char *power_root = "/sys/class/power_supply";
-
-/* The RK817's own percentage (its "capacity" file) comes from a charge counter
- * that drifts, so work it out from the voltage instead. The table and internal
- * resistance are the battery node of rk3566-miniloong.dts. */
-#define BATT_MILLIOHM 91
-static int voltage_pct(int uv)
-{
-	/* millivolts at 0, 5, 10 ... 100 percent */
-	static const int mv[] = { 3400, 3553, 3621, 3688, 3735, 3768, 3801, 3826, 3843, 3857, 3878,
-		3904, 3934, 3972, 4006, 4020, 4030, 4044, 4059, 4083, 4138 };
-	int i = 1, n = (int)(sizeof(mv) / sizeof(mv[0])), v = uv / 1000;
-	if (v <= mv[0]) return 0;
-	if (v >= mv[n - 1]) return 100;
-	while (v > mv[i]) i++;
-	return 5 * (i - 1) + 5 * (v - mv[i - 1]) / (mv[i] - mv[i - 1]);
-}
 
 static int read_supply(const char *name, const char *attr, char *v, size_t n)
 {
@@ -297,75 +278,27 @@ static long long supply_num(const char *name, const char *attr, long long def)
 	return read_supply(name, attr, v, sizeof(v)) ? def : atoll(v);
 }
 
-/* Percentage from the voltage, or the kernel's figure if there is none. */
-static int estimate_pct(const char *name)
-{
-	long long u = supply_num(name, "voltage_avg", 0);
-	long long c = supply_num(name, "current_avg", LLONG_MIN);
-	if (u > 2700000 && c != LLONG_MIN) {
-		/* current is negative when discharging: undo the sag under load */
-		int uv = (int)(u - c * BATT_MILLIOHM / 1000);
-		batt_uv = batt_uv < 0 ? uv : (int)((7LL * batt_uv + uv) / 8);
-		return voltage_pct(batt_uv);
-	}
-	int pct = (int)supply_num(name, "capacity", -1);
-	return pct < 0 ? -1 : clampi(pct, 0, 100);
-}
-
-/* The plug state is polled twice a second so the icon reacts at once. The
- * percentage is sampled every 5 s and moves 1% at a time, never down while
- * charging. On battery it follows the estimate both ways, so a short voltage
- * dip is not stuck until the next restart. While charging the voltage reads far too high, so count up from
- * where charging began with the charge counter (its changes are good even
- * when its total has drifted). */
+/* As AURKNIX does: show the kernel fuel gauge's own figure (its "capacity"
+ * file) and leave the estimating to the driver. */
 static void update_battery(Uint32 now)
 {
 	if (now < batt_next) return;
 	batt_next = now + 500;
 	char bat[NAME_MAX + 1] = "", v[64] = "";
-	int plugged = 0;
 	DIR *d = opendir(power_root);
 	struct dirent *e;
 	while (d && (e = readdir(d))) {
 		char t[64];
-		if (e->d_name[0] == '.' || read_supply(e->d_name, "type", t, sizeof(t))) continue;
-		if (!strncmp(t, "Battery", 7)) snprintf(bat, sizeof(bat), "%s", e->d_name);
-		else if (supply_num(e->d_name, "online", 0) > 0) plugged = 1;
+		if (e->d_name[0] != '.' && !read_supply(e->d_name, "type", t, sizeof(t)) &&
+		    !strncmp(t, "Battery", 7))
+			snprintf(bat, sizeof(bat), "%s", e->d_name);
 	}
 	if (d) closedir(d);
 	if (!*bat) { batt_pct = -1; batt_chg = 0; return; }
 	if (read_supply(bat, "status", v, sizeof(v))) v[0] = 0;
-	int full = !strncmp(v, "Full", 4);
-	int chg = !full && (!strncmp(v, "Charging", 8) ||
-	                    (plugged && supply_num(bat, "current_avg", 0) > 0));
-	int changed = chg != batt_chg;
-	batt_chg = chg;
-	if (full) { batt_pct = 100; batt_time = now; return; }
-	if (!changed && batt_pct >= 0 && now - batt_time < 5000) return;
-
-	/* after a game the old figure is stale: jump straight to the new one */
-	int stale = batt_pct < 0 || now - batt_time > 30000;
-	batt_time = now;
-	/* plugging or unplugging moves the voltage at once: start over */
-	if (changed || stale) batt_uv = -1;
-	int target = estimate_pct(bat);
-	if (target < 0) { batt_pct = -1; return; }
-	if (chg) {
-		long long uah = supply_num(bat, "charge_now", -1);
-		long long design = supply_num(bat, "charge_full_design", 0);
-		if (changed) {
-			batt_anchor_uah = uah;
-			batt_anchor_pct = batt_pct >= 0 ? batt_pct : target;
-		}
-		if (uah >= 0 && batt_anchor_uah >= 0 && design > 0)
-			target = batt_anchor_pct + (int)((uah - batt_anchor_uah) * 100 / design);
-		if (batt_pct >= 0 && target < batt_pct) target = batt_pct;
-		target = clampi(target, 0, 99);
-	} else if (batt_pct >= 0 && abs(target - batt_pct) <= 1) {
-		target = batt_pct;          /* noise: hold still */
-	}
-	if (stale) batt_pct = target;
-	else batt_pct += (target > batt_pct) - (target < batt_pct);
+	batt_chg = !strncmp(v, "Charging", 8);
+	int pct = (int)supply_num(bat, "capacity", -1);
+	batt_pct = pct < 0 ? -1 : clampi(pct, 0, 100);
 }
 
 static void draw_battery(int xr, int y)
