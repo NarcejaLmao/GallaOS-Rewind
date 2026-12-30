@@ -305,7 +305,7 @@ static int estimate_pct(const char *name)
 	if (u > 2700000 && c != LLONG_MIN) {
 		/* current is negative when discharging: undo the sag under load */
 		int uv = (int)(u - c * BATT_MILLIOHM / 1000);
-		batt_uv = batt_uv < 0 ? uv : (int)((3LL * batt_uv + uv) / 4);
+		batt_uv = batt_uv < 0 ? uv : (int)((7LL * batt_uv + uv) / 8);
 		return voltage_pct(batt_uv);
 	}
 	int pct = (int)supply_num(name, "capacity", -1);
@@ -314,7 +314,8 @@ static int estimate_pct(const char *name)
 
 /* The plug state is polled twice a second so the icon reacts at once. The
  * percentage is sampled every 5 s and moves 1% at a time, never down while
- * charging. While charging the voltage reads far too high, so count up from
+ * charging. On battery it follows the estimate both ways, so a short voltage
+ * dip is not stuck until the next restart. While charging the voltage reads far too high, so count up from
  * where charging began with the charge counter (its changes are good even
  * when its total has drifted). */
 static void update_battery(Uint32 now)
@@ -360,8 +361,8 @@ static void update_battery(Uint32 now)
 			target = batt_anchor_pct + (int)((uah - batt_anchor_uah) * 100 / design);
 		if (batt_pct >= 0 && target < batt_pct) target = batt_pct;
 		target = clampi(target, 0, 99);
-	} else if (batt_pct >= 0 && target > batt_pct && target - batt_pct < 8) {
-		target = batt_pct;          /* noise: don't creep back up */
+	} else if (batt_pct >= 0 && abs(target - batt_pct) <= 1) {
+		target = batt_pct;          /* noise: hold still */
 	}
 	if (stale) batt_pct = target;
 	else batt_pct += (target > batt_pct) - (target < batt_pct);
@@ -1058,6 +1059,41 @@ static int volume_key(int a)
 	return a == A_VOLUP || a == A_VOLDOWN;
 }
 
+/* ---------------------------------------------------------------- power */
+
+#define DIM_MS   30000     /* without a button press */
+#define OFF_MS  120000
+
+static void write_str(const char *path, const char *v)
+{
+	FILE *f = fopen(path, "w");
+	if (!f) return;
+	fputs(v, f);
+	fclose(f);
+}
+
+static void set_screen(int want)
+{
+	static int saved = -1;              /* brightness before dimming */
+	char dir[PATH_MAX] = "", p[PATH_MAX + 16], v[32];
+	DIR *d = opendir("/sys/class/backlight");
+	struct dirent *e;
+	while (d && (e = readdir(d)))
+		if (e->d_name[0] != '.')
+			snprintf(dir, sizeof(dir), "/sys/class/backlight/%s", e->d_name);
+	if (d) closedir(d);
+	if (!*dir) return;
+	snprintf(p, sizeof(p), "%s/brightness", dir);
+	if (screen_state == 0 && !read_file(p, v, sizeof(v)) && atoi(v) > 0) saved = atoi(v);
+	if (saved <= 0) return;
+	int level = want == 0 ? saved : want == 1 ? saved / 4 + 1 : 0;
+	snprintf(v, sizeof(v), "%d", level);
+	write_str(p, v);
+	snprintf(p, sizeof(p), "%s/bl_power", dir);
+	write_str(p, want == 2 ? "4" : "0");
+	screen_state = want;
+}
+
 /* ------------------------------------------------------------- settings */
 
 /* The kernel's aw200xx driver takes a mode here; flow is a moving rainbow. */
@@ -1071,6 +1107,7 @@ static int group_sel, group = -1;              /* group: the open one, or -1 */
 static const char *os_release = "/etc/os-release";
 static char buildroot_ver[64];
 static int leds_on = 1, led_failed;
+static int screen_state;                       /* 0 on, 1 dimmed, 2 off */
 
 enum { M_RAINBOW, M_SOLID, M_BLINK, M_BREATHE, NMODE };
 static const char *const MODE_LABEL[NMODE] = { "Rainbow", "Solid color", "Blinking", "Breathing" };
@@ -1140,7 +1177,7 @@ static void update_leds(Uint32 now)
 		level = (step < 20 ? step : 40 - step) * 255 / 20;
 	}
 	level = level * led_bright / 100;
-	if (!leds_on)                   strcpy(mode, "off");
+	if (!leds_on || screen_state == 2) strcpy(mode, "off");
 	else if (led_mode == M_RAINBOW) strcpy(mode, "flow");
 	else {
 		unsigned c = LED_COLORS[led_color].rgb;
@@ -1161,7 +1198,7 @@ static void load_leds(void)
 {
 	int on = 1, mode = M_RAINBOW, color = 0, bright = 100;
 	FILE *f = fopen(led_file, "r");
-	if (!f) return;                              /* never changed: rainbow */
+	if (!f) { leds_on = 0; return; }             /* never changed: off, to save power */
 	if (fscanf(f, "%d %d %d %d", &on, &mode, &color, &bright) < 1) on = 1;
 	fclose(f);
 	leds_on = on != 0;
@@ -1660,29 +1697,41 @@ int main(void)
 	load_leds();
 	load_tz();
 
-	Uint32 last = SDL_GetTicks(), rescan = 0;
+	/* no need for full speed in the menu; rungame raises it for games */
+	write_str("/sys/devices/system/cpu/cpufreq/policy0/scaling_governor", "schedutil");
+
+	Uint32 last = SDL_GetTicks(), rescan = 0, pressed = last;
 	for (;;) {
 		Uint32 now = SDL_GetTicks();
 		int a;
 		if (now >= rescan) { scan_input(); rescan = now + 2000; }
-		while ((a = poll_input()))
+		while ((a = poll_input())) {
+			pressed = now;
+			if (screen_state == 2) { set_screen(0); continue; }  /* only wakes */
+			if (screen_state) set_screen(0);
 			if (handle(a)) {
 				const char *cmd = confirm == E_RESTART ? "/sbin/reboot" : "/sbin/poweroff";
 				show_message(confirm == E_RESTART ? "Restarting..." : "Powering off...");
 				execl(cmd, cmd, (char *)NULL);
 				confirm = -1;                                 /* only reached if exec failed */
 			}
+		}
 		if (launch) {
 			launch = 0;
 			show_message(page == E_APPS ? "Starting RetroArch..." : "Starting game...");
 			launch_failed = run_game() != 0;
-			now = last = SDL_GetTicks();
+			now = last = pressed = SDL_GetTicks();
 		}
 		update_battery(now);
+		Uint32 idle = now - pressed;
+		int want = idle >= OFF_MS ? 2 : idle >= DIM_MS ? 1 : 0;
+		if (want != screen_state) set_screen(want);
 		update_leds(now);
-		draw_frame((now - last) / 1000.f, now / 1000.f, now);
+		if (screen_state != 2) {
+			draw_frame((now - last) / 1000.f, now / 1000.f, now);
+			present();
+		}
 		last = now;
-		present();
-		SDL_Delay(33);
+		SDL_Delay(idle < 10000 ? 33 : 100);
 	}
 }

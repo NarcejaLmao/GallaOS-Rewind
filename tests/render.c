@@ -68,6 +68,13 @@ static void test_battery(void)
 	assert(sample_after(1000) == 49);       /* and only every 5 s */
 	put(dir, "voltage_avg", "3787000\n");
 	assert(fresh() == 50);
+	put(dir, "voltage_avg", "3600000\n");
+	for (int i = 0; i < 8; i++) sample();
+	assert(batt_pct <= 44);
+	put(dir, "voltage_avg", "3787000\n");  /* the dip passes: recovers */
+	for (int i = 0; i < 60; i++) sample();
+	assert(batt_pct >= 48);
+	assert(fresh() == 50);
 
 	/* plugging in shows at once, without the voltage jump */
 	put(dir, "charge_full_design", "4000000\n");
