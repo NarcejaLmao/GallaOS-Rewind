@@ -1,0 +1,5 @@
+config BR2_PACKAGE_GALLA_DISPLAY
+	bool "galla-display"
+	depends on BR2_USE_MMU
+	help
+	  Early boot splash and display helper utilities for GallaOS.

@@ -1,0 +1,10 @@
+#!/bin/sh
+# System performance policy. Game launcher temporarily selects performance and
+# restores this menu governor when the emulator exits.
+policy=/sys/devices/system/cpu/cpufreq/policy0/scaling_governor
+[ -w "$policy" ] || exit 0
+case ${1:-menu} in
+    menu) echo schedutil >"$policy" ;;
+    game) echo performance >"$policy" ;;
+    *) echo "usage: galla-performance menu|game" >&2; exit 2 ;;
+esac

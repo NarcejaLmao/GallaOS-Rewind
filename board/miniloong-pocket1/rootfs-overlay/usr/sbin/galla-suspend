@@ -1,0 +1,42 @@
+#!/bin/sh
+# System-wide suspend coordinator. The kernel freezes all userspace (including
+# emulators and this daemon) while entering suspend-to-RAM.
+set -eu
+STATE=/run/galla-suspend.state
+[ -w /sys/power/state ] || { echo 'galla-suspend: /sys/power/state is not writable' >&2; exit 1; }
+[ -r /sys/power/state ] && grep -qw mem /sys/power/state || {
+    echo 'galla-suspend: kernel does not advertise suspend-to-RAM (mem)' >&2
+    exit 1
+}
+
+: >"$STATE"
+save_and_set() {
+    file=$1 value=$2
+    [ -r "$file" ] && [ -w "$file" ] || return 0
+    old=$(cat "$file" 2>/dev/null) || return 0
+    printf '%s\t%s\n' "$file" "$old" >>"$STATE"
+    printf '%s\n' "$value" >"$file" 2>/dev/null || true
+}
+
+for f in /sys/class/leds/*/brightness /sys/class/leds/*/device/rgb_mode; do
+    [ -e "$f" ] || continue
+    save_and_set "$f" 0
+done
+for f in /sys/class/backlight/*/brightness; do
+    [ -e "$f" ] || continue
+    save_and_set "$f" 0
+done
+for f in /sys/class/backlight/*/bl_power; do
+    [ -e "$f" ] || continue
+    save_and_set "$f" 4
+done
+sync
+printf 'mem\n' >/sys/power/state || echo 'galla-suspend: kernel rejected suspend request' >&2
+
+if [ -r "$STATE" ]; then
+    while IFS="$(printf '\t')" read -r file value; do
+        [ -n "$file" ] && [ -w "$file" ] || continue
+        printf '%s\n' "$value" >"$file" 2>/dev/null || true
+    done <"$STATE"
+fi
+rm -f "$STATE"

@@ -907,7 +907,7 @@ static void present(void)
 
 /* ---------------------------------------------------------------- input */
 
-enum { A_NONE, A_LEFT, A_RIGHT, A_OK, A_BACK, A_POWER, A_UP, A_DOWN, A_VOLUP, A_VOLDOWN, A_FAV };
+enum { A_NONE, A_LEFT, A_RIGHT, A_OK, A_BACK, A_UP, A_DOWN, A_VOLUP, A_VOLDOWN, A_FAV };
 
 #define MAXIN 16
 static int in_fd[MAXIN], stick_dir[MAXIN], stick_y[MAXIN];
@@ -955,7 +955,7 @@ static int code_to_action(int code)
 	case BTN_EAST:  case BTN_START: case KEY_ENTER: return A_OK;      /* A */
 	case BTN_SOUTH: case KEY_ESC:   return A_BACK;                    /* B */
 	case BTN_WEST:  return A_FAV;                                     /* Y */
-	case KEY_POWER: return A_NONE; /* owned by the system galla-powerd service */
+	case KEY_POWER: return A_NONE; /* handled by the system galla-powerd service */
 	case KEY_VOLUMEUP:   return A_VOLUP;
 	case KEY_VOLUMEDOWN: return A_VOLDOWN;
 	default: return A_NONE;
@@ -1053,40 +1053,16 @@ static void write_str(const char *path, const char *v)
 
 static void set_screen(int want)
 {
-	static int saved = -1;              /* brightness before dimming */
-	char dir[PATH_MAX] = "", p[PATH_MAX + 16], v[32];
-	DIR *d = opendir("/sys/class/backlight");
-	struct dirent *e;
-	while (d && (e = readdir(d)))
-		if (e->d_name[0] != '.')
-			snprintf(dir, sizeof(dir), "/sys/class/backlight/%s", e->d_name);
-	if (d) closedir(d);
-	if (!*dir) return;
-	snprintf(p, sizeof(p), "%s/brightness", dir);
-	if (screen_state == 0 && !read_file(p, v, sizeof(v)) && atoi(v) > 0) saved = atoi(v);
-	if (saved <= 0) return;
-	int level = want == 0 ? saved : want == 1 ? saved / 4 + 1 : 0;
-	snprintf(v, sizeof(v), "%d", level);
-	write_str(p, v);
-	snprintf(p, sizeof(p), "%s/bl_power", dir);
-	write_str(p, want == 2 ? "4" : "0");
+	char value[8];
+	snprintf(value, sizeof(value), "%d\n", want);
+	write_str("/run/galla-screen-state", value); /* display service owns the hardware */
 	screen_state = want;
 }
 
 /* ------------------------------------------------------------- settings */
 
-/* The kernel's aw200xx driver takes a mode here; flow is a moving rainbow. */
-static const char *led_dev = "/sys/class/leds/awinic1/device/rgb_mode";
-static const char *led_file = "/userdata/leds";
-static const char *led_class = "/sys/class/leds"; /* one awinicN per channel */
-
-enum { G_GENERAL, G_CUSTOM, G_INFO, NGROUP };
-static const char *const GROUP_LABEL[NGROUP] = { "General", "Customizability", "Information" };
-static int group_sel, group = -1;              /* group: the open one, or -1 */
-static const char *os_release = "/etc/os-release";
-static char buildroot_ver[64];
-static int leds_on = 1, led_failed;
-
+/* LED preferences are UI-owned data; galla-displayd applies them to hardware. */
+static int leds_on = 1;
 enum { M_RAINBOW, M_SOLID, M_BLINK, M_BREATHE, NMODE };
 static const char *const MODE_LABEL[NMODE] = { "Rainbow", "Solid color", "Blinking", "Breathing" };
 static const struct { const char *name; unsigned rgb; } LED_COLORS[] = {
@@ -1095,81 +1071,8 @@ static const struct { const char *name; unsigned rgb; } LED_COLORS[] = {
 };
 #define NLED ((int)(sizeof(LED_COLORS) / sizeof(*LED_COLORS)))
 static int led_mode, led_color;
-static int led_bright = 100;                   /* percent, in steps of 10 */
-static int set_row;                            /* in Customizability: 0 mode, 1 colour, 2 brightness;
-                                                * rainbow has no colour row */
-static char led_sent[8];                       /* what the driver was last told */
-
-/* Information rows. To add one, add its name here and its case in info_value(). */
-static const char *const INFO_LABEL[] = {
-	"Device", "Kernel version", "Buildroot version", "Processor", "Memory", "CPU temperature",
-	"Screen", "GallaOS version", "Build ID",
-};
-#define NINFO ((int)(sizeof(INFO_LABEL) / sizeof(*INFO_LABEL)))
-#define INFO_SHOWN 7                           /* rows that fit above the footer */
-static int info_sel, info_top;                 /* highlighted row, first one shown */
-
-/* The driver runs the rainbow itself and ignores any colour we could scale, but
- * it honours each channel's "dim" (0-63, or "auto"). A fixed dim is linear while
- * auto follows the colour, so 42 and the square roughly match how the other
- * modes look at the same percentage. 100% and other modes stay on auto. */
-static int led_dim_sent = -2;                  /* -1 auto, -2 not yet told */
-
-static void update_dim(void)
-{
-	int dim = -1;
-	if (led_mode == M_RAINBOW && led_bright < 100) {
-		dim = (42 * led_bright * led_bright + 5000) / 10000;
-		if (dim < 1) dim = 1;
-	}
-	if (dim == led_dim_sent) return;
-	DIR *d = opendir(led_class);
-	if (!d) return;
-	led_dim_sent = dim;
-	struct dirent *e;
-	while ((e = readdir(d))) {
-		if (strncmp(e->d_name, "awinic", 6)) continue;
-		char path[PATH_MAX];
-		snprintf(path, sizeof(path), "%s/%s/dim", led_class, e->d_name);
-		FILE *f = fopen(path, "w");
-		if (!f) continue;
-		if (dim < 0) fputs("auto", f);
-		else fprintf(f, "%d", dim);
-		fclose(f);
-	}
-	closedir(d);
-}
-
-/* Sends the driver what the LEDs should show at this moment. It only knows off,
- * flow (rainbow) and a steady rrggbb, so blinking and breathing are timed here:
- * call this often. */
-static void update_leds(Uint32 now)
-{
-	char mode[32];
-	int level = 255;
-	update_dim();
-	if (led_mode == M_BLINK)                     /* a second on, a second off */
-		level = now / 1000 & 1 ? 0 : 255;
-	if (led_mode == M_BREATHE) {                 /* up and down over four seconds */
-		int step = now / 100 % 40;
-		level = (step < 20 ? step : 40 - step) * 255 / 20;
-	}
-	level = level * led_bright / 100;
-	if (!leds_on || screen_state == 2) strcpy(mode, "off");
-	else if (led_mode == M_RAINBOW) strcpy(mode, "flow");
-	else {
-		unsigned c = LED_COLORS[led_color].rgb;
-		snprintf(mode, sizeof(mode), "%02x%02x%02x", (c >> 16 & 255) * level / 255,
-			 (c >> 8 & 255) * level / 255, (c & 255) * level / 255);
-	}
-	if (!strcmp(mode, led_sent)) return;         /* rewriting flow would restart it */
-	snprintf(led_sent, sizeof(led_sent), "%.7s", mode);
-	FILE *f = fopen(led_dev, "w");
-	int failed = !f || fputs(mode, f) < 0;
-	if (f && fclose(f)) failed = 1;
-	if (failed && !led_failed) fprintf(stderr, "xenon-ui: could not set the joystick LEDs\n");
-	led_failed = failed;
-}
+static int led_bright = 100;
+static int set_row;
 
 /* The file holds: on, mode, colour, brightness. Older ones hold fewer. */
 static void load_leds(void)
@@ -1334,7 +1237,6 @@ static void settings_key(int a)
 		if (set_row == 0 && a == A_OK) tz_picker();
 		if (!set_row || (a != A_OK && a != A_LEFT && a != A_RIGHT)) return;
 		leds_on = !leds_on;
-		update_leds(SDL_GetTicks());
 		save_leds();
 	}
 	if (group == G_CUSTOM) {
@@ -1346,7 +1248,6 @@ static void settings_key(int a)
 		if (set_row == 1) led_color = (led_color + NLED + d) % NLED;
 		else if (set_row == 2) led_bright = (led_bright / 10 - 1 + 10 + d) % 10 * 10 + 10;
 		else led_mode = (led_mode + NMODE + d) % NMODE;
-		update_leds(SDL_GetTicks());
 		save_leds();
 	}
 }
@@ -1473,8 +1374,6 @@ static void draw_page(void)
 		localtime_r(&now, &lt);
 		strftime(when, sizeof(when), "%a %d %b %Y  %I:%M %p", &lt);
 		text(when, 1, K_DIM, LW / 2, 130, T_C, 255);
-		if (led_failed)
-			text("Could not reach the joystick LEDs", 1, K_REDL, LW / 2, 110, T_C, 255);
 	} else if (group == G_CUSTOM) {
 		setting_row(0, "Joystick LED mode", MODE_LABEL[led_mode], set_row == 0);
 		int colored = led_mode != M_RAINBOW;
@@ -1484,8 +1383,6 @@ static void draw_page(void)
 		setting_row(colored ? 2 : 1, "Brightness", pct, set_row == 2);
 		if (!leds_on)
 			text("Joystick LEDs are turned off in General", 1, K_DIM, LW / 2, 130, T_C, 255);
-		else if (led_failed)
-			text("Could not reach the joystick LEDs", 1, K_REDL, LW / 2, 130, T_C, 255);
 	} else
 		draw_info();
 }
@@ -1628,7 +1525,6 @@ static int run_game(void)
 		}
 		/* buttons belong to the game and are dropped here */
 		while (poll_input()) ;
-		update_leds(SDL_GetTicks());   /* blinking carries on in games */
 		SDL_Delay(50);
 	}
 	/* drop presses made during the game, so they do not act on the menu */
@@ -1675,7 +1571,6 @@ int main(void)
 	load_tz();
 
 	/* no need for full speed in the menu; rungame raises it for games */
-	write_str("/sys/devices/system/cpu/cpufreq/policy0/scaling_governor", "schedutil");
 
 	Uint32 last = SDL_GetTicks(), rescan = 0, pressed = last;
 	for (;;) {
@@ -1703,7 +1598,6 @@ int main(void)
 		Uint32 idle = now - pressed;
 		int want = idle >= OFF_MS ? 2 : idle >= DIM_MS ? 1 : 0;
 		if (want != screen_state) set_screen(want);
-		update_leds(now);
 		if (screen_state != 2) {
 			draw_frame((now - last) / 1000.f, now / 1000.f, now);
 			present();

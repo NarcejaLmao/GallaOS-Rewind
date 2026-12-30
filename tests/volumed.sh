@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")"
 T=$(mktemp -d)
 export T
-${CC:-cc} -Wall -Wextra -Werror -D_GNU_SOURCE ../package/xenon-rewind/src/volumed.c -o "$T/volumed"
+${CC:-cc} -Wall -Wextra -Werror -D_GNU_SOURCE ../package/galla-audio/src/volumed.c -o "$T/volumed"
 cat >"$T/events.c" <<'C'
 #include <linux/input.h>
 #include <stdio.h>

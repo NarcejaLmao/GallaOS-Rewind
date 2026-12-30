@@ -1,0 +1,5 @@
+config BR2_PACKAGE_GALLA_AUDIO
+	bool "galla-audio"
+	depends on BR2_USE_MMU
+	help
+	  System-wide audio button daemon for GallaOS.

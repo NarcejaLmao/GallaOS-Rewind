@@ -1,0 +1,5 @@
+config BR2_PACKAGE_GALLA_POWER
+	bool "galla-power"
+	depends on BR2_USE_MMU
+	help
+	  System-wide power-button monitoring and suspend-to-RAM service.

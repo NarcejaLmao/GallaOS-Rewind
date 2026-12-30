@@ -1,5 +1,8 @@
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/aurknix-boot/Config.in"
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/xenon-rewind/Config.in"
+source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/galla-audio/Config.in"
+source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/galla-display/Config.in"
+source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/galla-power/Config.in"
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/standalone/retroarch/Config.in"
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-mesen/Config.in"
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-gambatte/Config.in"
