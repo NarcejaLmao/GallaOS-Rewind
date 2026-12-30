@@ -10,6 +10,8 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <errno.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifdef HAVE_CONFIG_H
@@ -39,6 +41,10 @@ typedef struct
    unsigned mw, mh;
    bool menu_on, rgb32, nonblock;
    unsigned last_w, last_h;     /* picture rectangle drawn last time */
+   /* timing since the last report, in microseconds */
+   int64_t prev, wait_sum, wait_max, draw_sum, draw_max;
+   unsigned frames, fails, gap[4];
+   int err;
 } galla_t;
 
 static int read_text(const char *path, char *buf, size_t n)
@@ -65,11 +71,36 @@ static bool grow(uint32_t **buf, size_t *cap, size_t pixels)
    return true;
 }
 
+static int64_t now_us(void)
+{
+   struct timespec t;
+   clock_gettime(CLOCK_MONOTONIC, &t);
+   return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
+/* How evenly frames reach the screen; goes to retroarch.log */
+static void galla_report(galla_t *g)
+{
+   if (!g->frames)
+      return;
+   fprintf(stderr, "galla timing: %u frames; gaps <12ms %u, 12-21ms %u, "
+         "21-29ms %u, >29ms %u; vsync wait avg %lld max %lld us, "
+         "%u failed (errno %d); draw avg %lld max %lld us\n",
+         g->frames, g->gap[0], g->gap[1], g->gap[2], g->gap[3],
+         (long long)(g->wait_sum / g->frames), (long long)g->wait_max,
+         g->fails, g->err,
+         (long long)(g->draw_sum / g->frames), (long long)g->draw_max);
+   g->frames = g->fails = 0;
+   g->wait_sum = g->wait_max = g->draw_sum = g->draw_max = 0;
+   memset(g->gap, 0, sizeof(g->gap));
+}
+
 static void galla_free(void *data)
 {
    galla_t *g = (galla_t*)data;
    if (!g)
       return;
+   galla_report(g);
    if (g->map)
    {
       memset(g->map, 0, g->len);
@@ -116,6 +147,13 @@ static void *galla_init(const video_info_t *video,
    if (!read_text("/proc/cmdline", b, sizeof(b)) && (p = strstr(b, "galla.rotate=")))
       g->rot = atoi(p + 13) & 3;
    memset(g->map, 0, g->len);
+   {
+      uint64_t total = (uint64_t)(v.xres + v.left_margin + v.right_margin + v.hsync_len)
+            * (v.yres + v.upper_margin + v.lower_margin + v.vsync_len);
+      fprintf(stderr, "galla video: %ux%u (virtual %ux%u), rotation %d, "
+            "refresh %.2f Hz\n", v.xres, v.yres, v.xres_virtual, v.yres_virtual,
+            g->rot, v.pixclock && total ? 1e12 / ((double)v.pixclock * total) : 0.0);
+   }
 
    *input      = NULL;
    *input_data = NULL;
@@ -195,6 +233,7 @@ static bool galla_frame(void *data, const void *frame, unsigned width,
    unsigned sw, sh, dw, dh, uw, uh, x, y;
    float aspect;
    uint32_t zero = 0;
+   int64_t start, synced, done;
 
 #ifdef HAVE_MENU
    menu_driver_frame((video_info->menu_st_flags & MENU_ST_FLAG_ALIVE) != 0,
@@ -252,8 +291,13 @@ static bool galla_frame(void *data, const void *frame, unsigned width,
       dh = (unsigned)(uw / aspect + 0.5f);
    }
 
-   if (!g->nonblock)
-      ioctl(g->fd, FBIO_WAITFORVSYNC, &zero);
+   start = now_us();
+   if (!g->nonblock && ioctl(g->fd, FBIO_WAITFORVSYNC, &zero))
+   {
+      g->fails++;
+      g->err = errno;
+   }
+   synced = now_us();
    if (dw != g->last_w || dh != g->last_h)
    {
       memset(g->map, 0, g->len);
@@ -261,6 +305,23 @@ static bool galla_frame(void *data, const void *frame, unsigned width,
       g->last_h = dh;
    }
    galla_draw(g, src, sw, sh, dw, dh);
+   done = now_us();
+
+   if (g->prev)
+   {
+      int64_t gap = synced - g->prev;
+      g->gap[gap < 12000 ? 0 : gap < 21000 ? 1 : gap < 29000 ? 2 : 3]++;
+   }
+   g->prev      = synced;
+   g->wait_sum += synced - start;
+   g->draw_sum += done - synced;
+   if (synced - start > g->wait_max)
+      g->wait_max = synced - start;
+   if (done - synced > g->draw_max)
+      g->draw_max = done - synced;
+   /* also report as we go, in case the game is killed */
+   if (++g->frames == 600)
+      galla_report(g);
    return true;
 }
 
