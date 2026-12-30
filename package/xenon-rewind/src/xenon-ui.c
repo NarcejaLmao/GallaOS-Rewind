@@ -1193,6 +1193,104 @@ static void load_buildroot_version(void)
 	if (f) fclose(f);
 }
 
+/* The time zone is TZ for this program and whatever it starts (RetroArch, so
+ * save dates match). zone.tab is tzdata's list of zones by place; UTC is added. */
+static const char *tz_tab = "/usr/share/zoneinfo/zone.tab";
+static const char *tz_file = "/userdata/timezone";
+#define TZ_MAX 600
+#define TZ_LEN 48
+static char tz_list[TZ_MAX][TZ_LEN];
+static char tz_name[TZ_LEN] = "UTC";
+static int tz_count, tz_open, tz_sel, tz_top;
+
+static void tz_apply(void)
+{
+	char v[TZ_LEN + 1];
+	snprintf(v, sizeof(v), ":%s", tz_name);
+	setenv("TZ", v, 1);
+	tzset();
+}
+
+static void load_tz(void)
+{
+	FILE *f = fopen(tz_file, "r");
+	if (f) {
+		if (fscanf(f, "%47s", tz_name) != 1) strcpy(tz_name, "UTC");
+		fclose(f);
+	}
+	tz_apply();
+}
+
+static void save_tz(void)
+{
+	FILE *f = fopen(tz_file, "w");
+	if (!f) return;
+	fprintf(f, "%s\n", tz_name);
+	fclose(f);
+}
+
+static int tz_cmp(const void *a, const void *b) { return strcmp(a, b); }
+
+static void tz_show(void)                       /* keep the highlight on screen */
+{
+	if (tz_sel < tz_top) tz_top = tz_sel;
+	if (tz_sel >= tz_top + INFO_SHOWN) tz_top = tz_sel - INFO_SHOWN + 1;
+}
+
+static void tz_picker(void)
+{
+	char line[256];
+	FILE *f = fopen(tz_tab, "r");
+	strcpy(tz_list[0], "UTC");
+	tz_count = 1;
+	while (f && tz_count < TZ_MAX && fgets(line, sizeof(line), f))
+		if (line[0] != '#' && sscanf(line, "%*s %*s %47s", tz_list[tz_count]) == 1) tz_count++;
+	if (f) fclose(f);
+	qsort(tz_list, tz_count, TZ_LEN, tz_cmp);
+	tz_sel = 0;
+	for (int i = 0; i < tz_count; i++)
+		if (!strcmp(tz_list[i], tz_name)) tz_sel = i;
+	tz_top = clampi(tz_sel - INFO_SHOWN / 2, 0, tz_count > INFO_SHOWN ? tz_count - INFO_SHOWN : 0);
+	tz_open = 1;
+}
+
+/* the part before the first slash, e.g. "Europe/" */
+static int same_region(int a, int b)
+{
+	return !strncmp(tz_list[a], tz_list[b], strcspn(tz_list[a], "/") + 1);
+}
+
+static void tz_key(int a)
+{
+	if (a == A_UP && tz_sel > 0) tz_sel--;
+	if (a == A_DOWN && tz_sel < tz_count - 1) tz_sel++;
+	if (a == A_RIGHT) {                         /* next region */
+		int i = tz_sel;
+		while (i < tz_count - 1 && same_region(i, tz_sel)) i++;
+		tz_sel = i;
+	}
+	if (a == A_LEFT) {                          /* start of this region, then the one before */
+		if (tz_sel > 0 && !same_region(tz_sel - 1, tz_sel)) tz_sel--;
+		while (tz_sel > 0 && same_region(tz_sel - 1, tz_sel)) tz_sel--;
+	}
+	tz_show();
+	if (a == A_OK) {
+		strcpy(tz_name, tz_list[tz_sel]);
+		tz_apply();
+		save_tz();
+	}
+	if (a == A_OK || a == A_BACK) tz_open = 0;
+}
+
+static const char *tz_label(const char *zone)
+{
+	static char out[TZ_LEN];
+	snprintf(out, sizeof(out), "%s", zone);
+	for (char *p = out; *p; p++)
+		if (*p == '_') *p = ' ';
+	return out;
+}
+
 static void settings_key(int a)
 {
 	if (group < 0) {
@@ -1200,12 +1298,13 @@ static void settings_key(int a)
 		if (a == A_DOWN && group_sel < NGROUP - 1) group_sel++;
 		if (a == A_OK) {
 			group = group_sel;
-			set_row = info_sel = info_top = 0;
+			set_row = info_sel = info_top = tz_open = 0;
 			if (group == G_INFO) load_buildroot_version();
 		}
 		if (a == A_BACK) page = -1;
 		return;
 	}
+	if (tz_open) { tz_key(a); return; }
 	if (a == A_BACK) group = -1;
 	if (group == G_INFO) {
 		if (a == A_UP && info_sel > 0) info_sel--;
@@ -1214,7 +1313,11 @@ static void settings_key(int a)
 		if (info_sel < info_top) info_top = info_sel;
 		if (info_sel >= info_top + INFO_SHOWN) info_top = info_sel - INFO_SHOWN + 1;
 	}
-	if (group == G_GENERAL && (a == A_OK || a == A_LEFT || a == A_RIGHT)) {
+	if (group == G_GENERAL) {                   /* rows: joystick LEDs, time zone */
+		if (a == A_UP) set_row = 0;
+		if (a == A_DOWN) set_row = 1;
+		if (set_row == 1 && a == A_OK) tz_picker();
+		if (set_row || (a != A_OK && a != A_LEFT && a != A_RIGHT)) return;
 		leds_on = !leds_on;
 		update_leds(SDL_GetTicks());
 		save_leds();
@@ -1333,14 +1436,28 @@ static void draw_info(void)
 
 static void draw_page(void)
 {
-	const char *title = group == G_GENERAL ? "General Settings" :
+	const char *title = tz_open ? "Time Zone" :
+			    group == G_GENERAL ? "General Settings" :
 			    group == G_CUSTOM ? "Customizability" :
 			    group == G_INFO ? "Information" : MAIN_LABEL[page];
 	text(title, 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
 	if (group < 0) {
 		for (int i = 0; i < NGROUP; i++) setting_row(i, GROUP_LABEL[i], NULL, i == group_sel);
+	} else if (tz_open) {
+		for (int i = 0; i < INFO_SHOWN && tz_top + i < tz_count; i++) {
+			int row = tz_top + i;
+			setting_row(i, tz_label(tz_list[row]), strcmp(tz_list[row], tz_name) ? "" : "Current",
+				    row == tz_sel);
+		}
 	} else if (group == G_GENERAL) {
-		setting_row(0, "Enable Joystick LEDs", leds_on ? "On" : "Off", 1);
+		setting_row(0, "Enable Joystick LEDs", leds_on ? "On" : "Off", set_row == 0);
+		setting_row(1, "Time zone", tz_label(tz_name), set_row == 1);
+		char when[48];
+		time_t now = time(NULL);
+		struct tm lt;
+		localtime_r(&now, &lt);
+		strftime(when, sizeof(when), "%a %d %b %Y  %I:%M %p", &lt);
+		text(when, 1, K_DIM, LW / 2, 130, T_C, 255);
 		if (led_failed)
 			text("Could not reach the joystick LEDs", 1, K_REDL, LW / 2, 110, T_C, 255);
 	} else if (group == G_CUSTOM) {
@@ -1541,6 +1658,7 @@ int main(void)
 	if (tty >= 0) ioctl(tty, KDSETMODE, KD_GRAPHICS);     /* keep console text off our screen */
 	splash_wait(SPLASH_STAMP);
 	load_leds();
+	load_tz();
 
 	Uint32 last = SDL_GetTicks(), rescan = 0;
 	for (;;) {

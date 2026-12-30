@@ -219,6 +219,17 @@ int main(int argc, char **argv)
 			leds_on = 1; load_leds(); assert(!leds_on);
 			draw_frame(1 / 30.f, 2.f, 2000);
 			present(); dump("/tmp/settings.ppm", fb, W, H);
+			/* General > time zone: picked from the list, applied and remembered */
+			char zone[] = "/tmp/tzXXXXXX";
+			close(mkstemp(zone)); tz_file = zone;
+			handle(A_DOWN); handle(A_OK); assert(tz_open && tz_count > 300 && !leds_on);
+			handle(A_LEFT); assert(!strncmp(tz_list[tz_sel], "Pacific/", 8));
+			while (tz_sel > 0 && strcmp(tz_list[tz_sel], "America/Halifax")) handle(A_UP);
+			draw_frame(1 / 30.f, 2.f, 2000); present(); dump("/tmp/tzlist.ppm", fb, W, H);
+			handle(A_OK); assert(!tz_open && !strcmp(getenv("TZ"), ":America/Halifax"));
+			strcpy(tz_name, "UTC"); load_tz(); assert(!strcmp(tz_name, "America/Halifax"));
+			draw_frame(1 / 30.f, 2.f, 2000); present(); dump("/tmp/general.ppm", fb, W, H);
+			unlink(zone);
 			handle(A_BACK); assert(page == E_SETTINGS && group < 0);
 			/* Customizability: the colour row only for single-colour modes */
 			leds_on = 1; handle(A_DOWN); handle(A_OK);
