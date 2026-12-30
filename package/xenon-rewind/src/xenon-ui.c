@@ -1313,11 +1313,11 @@ static void settings_key(int a)
 		if (info_sel < info_top) info_top = info_sel;
 		if (info_sel >= info_top + INFO_SHOWN) info_top = info_sel - INFO_SHOWN + 1;
 	}
-	if (group == G_GENERAL) {                   /* rows: joystick LEDs, time zone */
+	if (group == G_GENERAL) {                   /* rows: time zone, joystick LEDs */
 		if (a == A_UP) set_row = 0;
 		if (a == A_DOWN) set_row = 1;
-		if (set_row == 1 && a == A_OK) tz_picker();
-		if (set_row || (a != A_OK && a != A_LEFT && a != A_RIGHT)) return;
+		if (set_row == 0 && a == A_OK) tz_picker();
+		if (!set_row || (a != A_OK && a != A_LEFT && a != A_RIGHT)) return;
 		leds_on = !leds_on;
 		update_leds(SDL_GetTicks());
 		save_leds();
@@ -1450,8 +1450,8 @@ static void draw_page(void)
 				    row == tz_sel);
 		}
 	} else if (group == G_GENERAL) {
-		setting_row(0, "Enable Joystick LEDs", leds_on ? "On" : "Off", set_row == 0);
-		setting_row(1, "Time zone", tz_label(tz_name), set_row == 1);
+		setting_row(0, "Time zone", tz_label(tz_name), set_row == 0);
+		setting_row(1, "Enable Joystick LEDs", leds_on ? "On" : "Off", set_row == 1);
 		char when[48];
 		time_t now = time(NULL);
 		struct tm lt;

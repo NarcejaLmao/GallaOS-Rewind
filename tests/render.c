@@ -212,7 +212,7 @@ int main(int argc, char **argv)
 			close(mkstemp(dev)); close(mkstemp(conf));
 			led_dev = dev; led_file = conf;
 			handle(A_OK); assert(group == G_GENERAL && leds_on);
-			handle(A_OK); assert(!leds_on);
+			handle(A_DOWN); handle(A_OK); assert(!leds_on);
 			FILE *lf = fopen(dev, "r");
 			assert(lf && fgets(got, sizeof(got), lf) && !strcmp(got, "off"));
 			fclose(lf);
@@ -222,7 +222,7 @@ int main(int argc, char **argv)
 			/* General > time zone: picked from the list, applied and remembered */
 			char zone[] = "/tmp/tzXXXXXX";
 			close(mkstemp(zone)); tz_file = zone;
-			handle(A_DOWN); handle(A_OK); assert(tz_open && tz_count > 300 && !leds_on);
+			handle(A_UP); handle(A_OK); assert(tz_open && tz_count > 300 && !leds_on);
 			handle(A_LEFT); assert(!strncmp(tz_list[tz_sel], "Pacific/", 8));
 			while (tz_sel > 0 && strcmp(tz_list[tz_sel], "America/Halifax")) handle(A_UP);
 			draw_frame(1 / 30.f, 2.f, 2000); present(); dump("/tmp/tzlist.ppm", fb, W, H);
