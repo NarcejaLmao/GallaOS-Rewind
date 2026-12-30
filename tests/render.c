@@ -211,8 +211,12 @@ int main(int argc, char **argv)
 			unlink(conf);
 			char rel[] = "/tmp/osrelXXXXXX";
 			FILE *rf = fdopen(mkstemp(rel), "w");
+			assert(rf);
 			fputs("NAME=Buildroot\nVERSION=2025.02-gabc\nVERSION_ID=2025.02\n", rf);
-			fclose(rf); os_release = rel;
+			fclose(rf);
+			/* Install the fixture before opening Information: entering that
+			 * group immediately calls load_buildroot_version(). */
+			os_release = rel;
 			handle(A_DOWN); handle(A_DOWN); handle(A_OK);
 			assert(group == G_INFO && !strcmp(buildroot_ver, "2025.02"));
 			draw_frame(1 / 30.f, 2.f, 2000);
