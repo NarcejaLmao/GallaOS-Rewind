@@ -908,8 +908,30 @@ static void present(void)
 	SDL_RenderFlush(ren);
 	blit_scaled(canvas->pixels, canvas->pitch / 4, fb_shadow, fb_w, fb_h, fb_stride / 4, rot);
 	if (art_on && art && confirm < 0) overlay_art();     /* a dialog covers it */
-	memcpy(fb_map, fb_shadow, fb_len);
-	fsync(fb_fd);   /* or the kernel holds it back and shows only 20 a second */
+
+	if (fb_page_flip) {
+		/* Draw into the page not currently being scanned out, then switch the
+		 * display at vertical blank. This prevents the old left-to-right tear
+		 * caused by copying a new frame into the live framebuffer. */
+		int back = fb_front_page ^ 1;
+		struct fb_var_screeninfo next = fb_var;
+		next.yoffset = (uint32_t)(back * fb_h);
+		next.activate = FB_ACTIVATE_VBL;
+		memcpy(fb_map + (size_t)back * fb_len, fb_shadow, fb_len);
+		if (!ioctl(fb_fd, FBIOPAN_DISPLAY, &next)) {
+			fb_front_page = back;
+			fb_var.yoffset = next.yoffset;
+		} else {
+			/* Keep the current page intact if the driver rejects a page flip. */
+			fb_page_flip = 0;
+			memcpy(fb_map + (size_t)fb_front_page * fb_len, fb_shadow, fb_len);
+		}
+	} else {
+		/* Single-page fbdev fallback: wait for vblank before updating. */
+		int crtc = 0;
+		(void)ioctl(fb_fd, FBIO_WAITFORVSYNC, &crtc);
+		memcpy(fb_map, fb_shadow, fb_len);
+	}
 }
 
 /* ---------------------------------------------------------------- input */

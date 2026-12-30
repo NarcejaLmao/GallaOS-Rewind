@@ -34,7 +34,9 @@ enum { ROT_0, ROT_CW, ROT_180, ROT_CCW };      /* same numbering as fbcon's rota
 
 static int fb_fd = -1, fb_w, fb_h, fb_stride, rot;
 static uint8_t *fb_map;
-static size_t fb_len;
+static size_t fb_len, fb_map_len;
+static int fb_page_flip, fb_front_page;
+static struct fb_var_screeninfo fb_var;
 static uint32_t *fb_shadow;                      /* one whole screen, built in cached RAM */
 
 static void blit_scaled(const uint32_t *src, int src_pitch, uint32_t *dst, int w, int h, int stride_px, int r)
@@ -69,16 +71,22 @@ static int fb_open(void)
 		goto fail;
 	fb_w = v.xres; fb_h = v.yres; fb_stride = f.line_length;
 	fb_len = (size_t)fb_stride * fb_h;
-	fb_map = mmap(NULL, fb_len, PROT_READ | PROT_WRITE, MAP_SHARED, fb_fd, 0);
+	fb_map_len = f.smem_len > fb_len ? f.smem_len : fb_len;
+	fb_map = mmap(NULL, fb_map_len, PROT_READ | PROT_WRITE, MAP_SHARED, fb_fd, 0);
 	if (fb_map == MAP_FAILED) { fb_map = NULL; goto fail; }
 	fb_shadow = calloc(1, fb_len);
 	if (!fb_shadow) goto fail;
+	fb_var = v;
+	fb_front_page = v.yoffset >= v.yres ? 1 : 0;
+	/* Use page flipping when the driver exposes two full scanout pages. */
+	fb_page_flip = v.yres_virtual >= v.yres * 2 && fb_map_len >= fb_len * 2;
 	/* follow the console's idea of "up"; galla.rotate=0..3 on the kernel command line overrides it */
 	rot = fb_h > fb_w ? ROT_CCW : ROT_0;
 	if (!read_file("/sys/class/graphics/fbcon/rotate", b, sizeof(b))) rot = atoi(b) & 3;
 	if (!read_file("/proc/cmdline", b, sizeof(b)) && (p = strstr(b, "galla.rotate="))) rot = atoi(p + 13) & 3;
 	return 0;
 fail:
+	if (fb_map) { munmap(fb_map, fb_map_len); fb_map = NULL; }
 	if (fb_fd >= 0) close(fb_fd);
 	fb_fd = -1;
 	return -1;
