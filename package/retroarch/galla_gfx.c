@@ -305,6 +305,9 @@ static bool galla_frame(void *data, const void *frame, unsigned width,
       g->last_h = dh;
    }
    galla_draw(g, src, sw, sh, dw, dh);
+   /* The kernel only passes writes on to the panel every 50 ms (20 fps) unless
+    * asked to now. */
+   fsync(g->fd);
    done = now_us();
 
    if (g->prev)

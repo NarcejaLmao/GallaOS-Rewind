@@ -949,6 +949,7 @@ static void present(void)
 	blit_scaled(canvas->pixels, canvas->pitch / 4, fb_shadow, fb_w, fb_h, fb_stride / 4, rot);
 	if (art_on && art && confirm < 0) overlay_art();     /* a dialog covers it */
 	memcpy(fb_map, fb_shadow, fb_len);
+	fsync(fb_fd);   /* or the kernel holds it back and shows only 20 a second */
 }
 
 /* ---------------------------------------------------------------- input */
