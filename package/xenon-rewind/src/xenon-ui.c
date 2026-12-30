@@ -485,6 +485,7 @@ static const struct { const char *dir, *name, *ext[16]; } SYSTEMS[] = {
 	{ "GBA", "Game Boy Advance",              { "gba", "zip" } },
 	{ "SNES", "Super Nintendo",               { "sfc", "smc", "swc", "fig", "zip" } },
 	{ "MegaDrive", "Sega Mega Drive / Genesis", { "mdx", "md", "smd", "gen", "bin" } },
+	{ "Sega32X", "Sega 32X",                  { "32x" } },
 	/* Disc images are launched through playlists/cue sheets, not raw tracks. */
 	{ "SegaCD", "Sega CD / Mega-CD",           { "cue", "chd", "iso", "m3u", "bms" } },
 	{ "MasterSystem", "Sega Master System / Mark III", { "sms" } },

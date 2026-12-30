@@ -15,6 +15,7 @@ GBC) sys=GBC core=gambatte ;;
 GBA) sys=GBA core=mgba ;;
 SNES) sys=SNES core=snes9x ;;
 MegaDrive) sys=MegaDrive core=genesis_plus_gx ;;
+Sega32X) sys=Sega32X core=picodrive ;;
 SegaCD) sys=SegaCD core=genesis_plus_gx ;;
 MasterSystem) sys=MasterSystem core=genesis_plus_gx ;;
 GameGear) sys=GameGear core=genesis_plus_gx ;;

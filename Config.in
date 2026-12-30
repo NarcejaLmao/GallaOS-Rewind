@@ -11,3 +11,4 @@ source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-sn
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-beetle-vb/Config.in"
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-pcsx-rearmed/Config.in"
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-genesis-plus-gx/Config.in"
+source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-picodrive/Config.in"

@@ -1,0 +1,11 @@
+config BR2_PACKAGE_LIBRETRO_PICODRIVE
+	bool "libretro-picodrive"
+	help
+	  PicoDrive libretro core for Sega Mega Drive/Genesis, Sega CD,
+	  Master System, Game Gear, Sega Pico and Sega 32X emulation.
+
+	  PicoDrive supports Sega 32X, which Genesis Plus GX does not.
+	  Its upstream license is non-commercial; review COPYING before
+	  redistributing builds containing this core.
+
+	  https://github.com/libretro/picodrive
