@@ -53,13 +53,50 @@ static SDL_Surface *canvas;
 static SDL_Texture *tex_font, *tex_bg, *tex_icon[ICON_COUNT];
 typedef struct { Uint8 r, g, b; } Col;
 
-/* Xenon's default "Crimson" palette */
-static const Col K_BLACK = { 8, 0, 3 }, K_WHITE = { 255, 244, 244 }, K_DIM = { 216, 168, 172 },
+/* Launcher palettes. Crimson preserves the original GallaOS appearance. */
+enum { SC_CRIMSON, SC_OCEAN, SC_EMERALD, SC_VIOLET, SC_AMBER, SC_MONO, NSCHEME };
+static const char *const SCHEME_NAME[NSCHEME] = {
+	"Crimson", "Ocean", "Emerald", "Violet", "Amber", "Monochrome"
+};
+static int color_scheme = SC_CRIMSON;
+static Col K_BLACK = { 8, 0, 3 }, K_WHITE = { 255, 244, 244 }, K_DIM = { 216, 168, 172 },
 	K_RED = { 232, 40, 52 }, K_REDL = { 255, 112, 120 }, K_REDM = { 150, 18, 32 },
-	K_PANEL = { 44, 6, 14 },
-	K_SHADE = { 24, 0, 6 },
+	K_PANEL = { 44, 6, 14 }, K_SHADE = { 24, 0, 6 },
 	K_GREEN = { 72, 208, 96 }, K_BOLT = { 255, 212, 48 };
 static Col tint(Col c) { return c; }
+
+static void apply_color_scheme(void)
+{
+	static const Col palettes[NSCHEME][8] = {
+		/* black, white, dim, accent, accent-light, accent-dark, panel, shade */
+		{ {8,0,3}, {255,244,244}, {216,168,172}, {232,40,52}, {255,112,120}, {150,18,32}, {44,6,14}, {24,0,6} },
+		{ {3,8,16}, {235,248,255}, {155,194,216}, {35,155,232}, {112,205,255}, {18,82,150}, {8,30,52}, {3,14,26} },
+		{ {3,13,7}, {238,255,242}, {164,207,174}, {42,178,92}, {112,232,150}, {20,108,56}, {10,42,24}, {4,20,11} },
+		{ {11,5,18}, {249,242,255}, {196,174,216}, {158,76,220}, {204,148,255}, {91,35,145}, {40,18,58}, {20,8,30} },
+		{ {18,10,2}, {255,249,232}, {220,194,150}, {224,139,32}, {255,194,92}, {145,78,12}, {54,32,8}, {26,16,4} },
+		{ {8,8,8}, {250,250,250}, {180,180,180}, {170,170,170}, {230,230,230}, {90,90,90}, {42,42,42}, {20,20,20} }
+	};
+	const Col *p = palettes[color_scheme];
+	K_BLACK=p[0]; K_WHITE=p[1]; K_DIM=p[2]; K_RED=p[3]; K_REDL=p[4];
+	K_REDM=p[5]; K_PANEL=p[6]; K_SHADE=p[7];
+}
+
+#define COLOR_SCHEME_FILE "/userdata/color-scheme"
+static void load_color_scheme(void)
+{
+	FILE *f = fopen(COLOR_SCHEME_FILE, "r");
+	int value = SC_CRIMSON;
+	if (f) { if (fscanf(f, "%d", &value) != 1) value = SC_CRIMSON; fclose(f); }
+	color_scheme = value >= 0 && value < NSCHEME ? value : SC_CRIMSON;
+	apply_color_scheme();
+}
+static void save_color_scheme(void)
+{
+	FILE *f = fopen(COLOR_SCHEME_FILE, "w");
+	if (!f) return;
+	fprintf(f, "%d\n", color_scheme);
+	fclose(f);
+}
 
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -186,7 +223,10 @@ static void text(const char *s, int sc, Col c, int x, int y, int fl, int a)
 
 static void bake_icons(void)
 {
-	const Col tone[4] = { { 0, 0, 0 }, tint((Col){ 255, 244, 244 }), tint((Col){ 255, 168, 176 }), tint((Col){ 110, 8, 18 }) };
+	for (int i = 0; i < ICON_COUNT; i++) {
+		if (tex_icon[i]) { SDL_DestroyTexture(tex_icon[i]); tex_icon[i] = NULL; }
+	}
+	const Col tone[4] = { { 0, 0, 0 }, K_WHITE, K_REDL, K_REDM };
 	for (int i = 0; i < ICON_COUNT; i++) {
 		SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 16, 16, 32, SDL_PIXELFORMAT_RGBA32);
 		if (!s) continue;
@@ -215,9 +255,8 @@ static void draw_icon(int id, int x, int y, int sc, int dim)
 
 static void bake_bg(void)
 {
-	static const Col ramp[6] = {
-		{ 6, 0, 2 }, { 24, 2, 7 }, { 46, 4, 12 }, { 76, 8, 18 }, { 112, 12, 26 }, { 150, 18, 34 },
-	};
+	if (tex_bg) { SDL_DestroyTexture(tex_bg); tex_bg = NULL; }
+	Col ramp[6] = { K_BLACK, K_SHADE, K_PANEL, K_REDM, K_RED, K_REDL };
 	static const int bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
 	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, LW, LH, 32, SDL_PIXELFORMAT_RGBA32);
 	if (!s) return;
@@ -1344,14 +1383,27 @@ static void settings_key(int a)
 	}
 	if (group == G_CUSTOM) {
 		int d = a == A_RIGHT || a == A_OK ? 1 : a == A_LEFT ? -1 : 0;
-		int step = led_mode == M_RAINBOW ? 2 : 1;   /* skip the colour row */
-		if (a == A_UP && set_row > 0) set_row -= step;
-		if (a == A_DOWN && set_row < 2) set_row += step;
+		int last_row = led_mode == M_RAINBOW ? 2 : 3;
+		if (a == A_UP && set_row > 0) set_row--;
+		if (a == A_DOWN && set_row < last_row) set_row++;
 		if (!d) return;
-		if (set_row == 1) led_color = (led_color + NLED + d) % NLED;
-		else if (set_row == 2) led_bright = (led_bright / 10 - 1 + 10 + d) % 10 * 10 + 10;
-		else led_mode = (led_mode + NMODE + d) % NMODE;
-		save_leds();
+		if (set_row == 0) {
+			color_scheme = (color_scheme + NSCHEME + d) % NSCHEME;
+			apply_color_scheme();
+			bake_bg();
+			bake_icons();
+			save_color_scheme();
+		} else if (set_row == 1) {
+			led_mode = (led_mode + NMODE + d) % NMODE;
+			if (led_mode == M_RAINBOW && set_row > 2) set_row = 2;
+			save_leds();
+		} else if (set_row == 2 && led_mode != M_RAINBOW) {
+			led_color = (led_color + NLED + d) % NLED;
+			save_leds();
+		} else {
+			led_bright = (led_bright / 10 - 1 + 10 + d) % 10 * 10 + 10;
+			save_leds();
+		}
 	}
 }
 
@@ -1490,12 +1542,14 @@ static void draw_page(void)
 		setting_row(4, 6, "Date", date_label, set_row == 4);
 		setting_row(5, 6, "Time", time_label, set_row == 5);
 	} else if (group == G_CUSTOM) {
-		setting_row(0, led_mode == M_RAINBOW ? 2 : 3, "Joystick LED mode", MODE_LABEL[led_mode], set_row == 0);
 		int colored = led_mode != M_RAINBOW;
+		int count = colored ? 4 : 3;
 		char pct[8];
 		snprintf(pct, sizeof(pct), "%d%%", led_bright);
-		if (colored) setting_row(1, 3, "Color", LED_COLORS[led_color].name, set_row == 1);
-		setting_row(colored ? 2 : 1, colored ? 3 : 2, "Brightness", pct, set_row == 2);
+		setting_row(0, count, "Color Scheme", SCHEME_NAME[color_scheme], set_row == 0);
+		setting_row(1, count, "Joystick LED mode", MODE_LABEL[led_mode], set_row == 1);
+		if (colored) setting_row(2, count, "LED Color", LED_COLORS[led_color].name, set_row == 2);
+		setting_row(colored ? 3 : 2, count, "Brightness", pct, set_row == (colored ? 3 : 2));
 		if (!leds_on)
 			text("Joystick LEDs are turned off in General", 1, K_DIM, LW / 2, 130, T_C, 255);
 	} else
@@ -1680,6 +1734,7 @@ int main(void)
 		if (i == 100) { fputs("xenon-ui: no usable /dev/fb0\n", stderr); return 1; }
 		usleep(100000);
 	}
+	load_color_scheme();
 	if (ui_init()) { fprintf(stderr, "xenon-ui: %s\n", SDL_GetError()); return 1; }
 	if (tty >= 0) ioctl(tty, KDSETMODE, KD_GRAPHICS);     /* keep console text off our screen */
 	splash_wait(SPLASH_STAMP);
