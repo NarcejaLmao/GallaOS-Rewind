@@ -23,15 +23,28 @@ echo "screens written to $out"
 # The boot logo must build without SDL.
 gcc -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-unused-const-variable \
 	-Wno-unused-variable ../package/galla-display/src/splash.c -o "$out/splash"
-sh ./mkshare.sh
-sh ./volume.sh
-sh ./volumed.sh
-sh ./bootlog.sh
-sh ./logs.sh
+# Trace each child test as well; otherwise `bash -x run.sh` only shows the
+# child script invocation and hides the assertion/compile command that failed.
+run_test() {
+	test_name=$1
+	test_script=$2
+	echo "=== Running ${test_name} ==="
+	if sh -x "$test_script"; then
+		echo "=== PASS: ${test_name} ==="
+	else
+		status=$?
+		echo "=== FAIL: ${test_name} (exit ${status}) ===" >&2
+		exit "$status"
+	fi
+}
 
-sh ./system-layout.sh
-sh ./genesis-plus-gx.sh
-sh ./power-timeouts.sh
-sh ./date-time.sh
-
-sh ./power-efficiency.sh
+run_test "mkshare" "./mkshare.sh"
+run_test "volume" "./volume.sh"
+run_test "volumed" "./volumed.sh"
+run_test "bootlog" "./bootlog.sh"
+run_test "logs" "./logs.sh"
+run_test "system-layout" "./system-layout.sh"
+run_test "genesis-plus-gx" "./genesis-plus-gx.sh"
+run_test "power-timeouts" "./power-timeouts.sh"
+run_test "date-time" "./date-time.sh"
+run_test "power-efficiency" "./power-efficiency.sh"

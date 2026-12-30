@@ -1,4 +1,3 @@
-
 name: Build image
 
 on:
@@ -28,51 +27,24 @@ jobs:
     env:
       CCACHE_MAXSIZE: 1G
       GALLAOS_VERSION: ${{ inputs.version }}
-
     steps:
       - uses: actions/checkout@v7
 
       - name: Free disk space
-        run: |
-          sudo rm -rf /usr/local/lib/android \
-            /usr/share/dotnet \
-            /opt/ghc \
-            /usr/local/.ghcup
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
 
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bc \
-            build-essential \
-            cpio \
-            file \
-            libsdl2-dev \
-            psmisc \
-            rsync \
-            unzip \
-            wget
+            bc build-essential cpio file libsdl2-dev psmisc rsync unzip wget
 
-      # Run tests with tracing to identify the exact failing command.
       - name: Test launcher
-        shell: bash
-        run: |
-          set +e
+        run: sh tests/run.sh
 
-          echo "========================================"
-          echo " GallaOS launcher test suite"
-          echo "========================================"
-
-          bash -x tests/run.sh
-          TEST_EXIT=$?
-
-          echo "========================================"
-          echo " Test exit code: $TEST_EXIT"
-          echo "========================================"
-
-          exit "$TEST_EXIT"
-
-      # Restore the finished Buildroot tree when possible.
+      # The finished build tree: with it, only changed parts are rebuilt. Buildroot
+      # cannot safely reuse it after configuration or package recipe changes, so
+      # those change the key and start a fresh tree.
       - name: Restore build tree
         id: tree
         if: ${{ !inputs.clean }}
@@ -81,7 +53,7 @@ jobs:
           path: output
           key: tree-ubuntu-24.04-${{ hashFiles('build.sh', 'configs/*', 'Config.in', 'external.*', 'package/**/Config.in', 'package/**/*.mk', 'package/**/*.hash', 'package/**/*.patch') }}
 
-      # Restore downloads if a full rebuild is required.
+      # The next two only matter when the tree has to be built again.
       - name: Restore downloads
         id: dl
         if: ${{ !inputs.clean && steps.tree.outputs.cache-hit != 'true' }}
@@ -89,24 +61,20 @@ jobs:
         with:
           path: dl
           key: dl-${{ hashFiles('build.sh', 'configs/*', 'package/**/*.mk', 'package/**/*.hash') }}
-          restore-keys: |
-            dl-
+          restore-keys: dl-
 
-      # Restore compiler cache.
       - name: Restore compiler cache
         if: ${{ !inputs.clean && steps.tree.outputs.cache-hit != 'true' }}
         uses: actions/cache/restore@v6
         with:
           path: .ccache
           key: ccache-ubuntu-24.04-${{ github.run_id }}
-          restore-keys: |
-            ccache-ubuntu-24.04-
+          restore-keys: ccache-ubuntu-24.04-
 
-      # Build GallaOS.
       - name: Build
         run: bash build.sh
 
-      # Save the completed build tree only after a successful build.
+      # Saved only after a successful build, so a broken tree is never reused.
       - name: Save build tree
         if: steps.tree.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
@@ -114,7 +82,7 @@ jobs:
           path: output
           key: tree-ubuntu-24.04-${{ hashFiles('build.sh', 'configs/*', 'Config.in', 'external.*', 'package/**/Config.in', 'package/**/*.mk', 'package/**/*.hash', 'package/**/*.patch') }}
 
-      # Save downloads even if the build fails.
+      # These two are saved after a failed build too, so the retry is faster.
       - name: Save downloads
         if: always() && steps.tree.outputs.cache-hit != 'true' && steps.dl.outputs.cache-hit != 'true' && hashFiles('dl/**') != ''
         uses: actions/cache/save@v6
@@ -122,7 +90,6 @@ jobs:
           path: dl
           key: dl-${{ hashFiles('build.sh', 'configs/*', 'package/**/*.mk', 'package/**/*.hash') }}
 
-      # Save compiler cache even if the build fails.
       - name: Save compiler cache
         if: always() && steps.tree.outputs.cache-hit != 'true' && hashFiles('.ccache/**') != ''
         uses: actions/cache/save@v6
@@ -130,7 +97,6 @@ jobs:
           path: .ccache
           key: ccache-ubuntu-24.04-${{ github.run_id }}-${{ github.run_attempt }}
 
-      # Upload the finished image.
       - uses: actions/upload-artifact@v7
         with:
           name: gallaos-rewind-pocket1-${{ inputs.version }}
