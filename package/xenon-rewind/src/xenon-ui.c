@@ -911,6 +911,29 @@ enum { A_NONE, A_LEFT, A_RIGHT, A_OK, A_BACK, A_POWER, A_UP, A_DOWN, A_VOLUP, A_
 
 #define MAXIN 16
 static int in_fd[MAXIN], stick_dir[MAXIN], stick_y[MAXIN];
+/* Navigation repeats only after a deliberate one-second hold. */
+static int nav_held_action, nav_key_code = -1, nav_key_fd = -1;
+static Uint32 nav_next_repeat;
+#define NAV_HOLD_DELAY 1000
+#define NAV_REPEAT_MS  120
+
+static void nav_start(int action, int fd, int code)
+{
+	if (action != A_LEFT && action != A_RIGHT && action != A_UP && action != A_DOWN) return;
+	if (nav_held_action == action && nav_key_fd == fd && nav_key_code == code) return;
+	nav_held_action = action;
+	nav_key_fd = fd;
+	nav_key_code = code;
+	nav_next_repeat = SDL_GetTicks() + NAV_HOLD_DELAY;
+}
+
+static void nav_stop(int fd, int code)
+{
+	if (nav_key_fd == fd && nav_key_code == code) {
+		nav_held_action = A_NONE;
+		nav_key_fd = nav_key_code = -1;
+	}
+}
 
 static void scan_input(void)
 {
@@ -960,15 +983,19 @@ static int poll_input(void)
 		if (in_fd[i] < 0) continue;
 		ssize_t n;
 		while ((n = read(in_fd[i], &ev, sizeof(ev))) == (ssize_t)sizeof(ev)) {
-			/* value 2 is a held key repeating: only volume follows it */
-			if (ev.type == EV_KEY && (ev.value == 1 || (ev.value == 2 &&
-			    (ev.code == KEY_VOLUMEUP || ev.code == KEY_VOLUMEDOWN)))) {
-				/* volume and power presses go to launcher.log */
-				if (ev.value == 1 && ev.code < BTN_MISC)
-					fprintf(stderr, "xenon-ui: key %d from event%d\n", ev.code, i);
+			if (ev.type == EV_KEY) {
 				int a = code_to_action(with_menu(ev.code, menu_down(in_fd[i])));
+				if (ev.value == 0) {
+					nav_stop(i, ev.code);
+					continue;
+				}
+				/* Ignore kernel key-repeat events; our own repeat starts after 1s. */
+				if (ev.value != 1) continue;
+				if (ev.code < BTN_MISC)
+					fprintf(stderr, "xenon-ui: key %d from event%d\n", ev.code, i);
+				if (a >= A_LEFT && a <= A_DOWN) nav_start(a, i, ev.code);
 				if (a) return a;
-			} else if (ev.type == EV_ABS && (ev.code == ABS_X || ev.code == ABS_Y)) {          /* analog stick */
+			} else if (ev.type == EV_ABS && (ev.code == ABS_X || ev.code == ABS_Y)) { /* analog stick */
 				struct input_absinfo ai;
 				if (ioctl(in_fd[i], EVIOCGABS(ev.code), &ai) || ai.maximum <= ai.minimum) continue;
 				int mid = (ai.maximum + ai.minimum) / 2, th = (ai.maximum - ai.minimum) / 4;
@@ -976,11 +1003,26 @@ static int poll_input(void)
 				int *held = ev.code == ABS_X ? &stick_dir[i] : &stick_y[i];
 				if (d == *held) continue;
 				*held = d;
-				if (d && ev.code == ABS_X) return d < 0 ? A_LEFT : A_RIGHT;
-				if (d) return d < 0 ? A_UP : A_DOWN;
+				if (d) {
+					int a = ev.code == ABS_X ? (d < 0 ? A_LEFT : A_RIGHT) : (d < 0 ? A_UP : A_DOWN);
+					nav_start(a, i, -2 - ev.code);
+					return a;
+				}
+				if (nav_key_fd == i && nav_key_code == -2 - ev.code) {
+					nav_held_action = A_NONE;
+					nav_key_fd = nav_key_code = -1;
+				}
 			}
 		}
-		if (n < 0 && errno == ENODEV) { close(in_fd[i]); in_fd[i] = -1; }
+		if (n < 0 && errno == ENODEV) {
+			if (nav_key_fd == i) { nav_held_action = A_NONE; nav_key_fd = nav_key_code = -1; }
+			close(in_fd[i]); in_fd[i] = -1;
+		}
+	}
+	Uint32 now = SDL_GetTicks();
+	if (nav_held_action && (Sint32)(now - nav_next_repeat) >= 0) {
+		nav_next_repeat = now + NAV_REPEAT_MS;
+		return nav_held_action;
 	}
 	return A_NONE;
 }
