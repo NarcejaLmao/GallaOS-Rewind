@@ -1059,7 +1059,8 @@ static const struct { const char *name; unsigned rgb; } LED_COLORS[] = {
 };
 #define NLED ((int)(sizeof(LED_COLORS) / sizeof(*LED_COLORS)))
 static int led_mode, led_color;
-static int set_row;                            /* in Customizability: 0 mode, 1 colour */
+static int led_bright = 100;                   /* percent, in steps of 10 */
+static int set_row;                            /* in Customizability: 0 mode, 1 colour, 2 brightness */
 static char led_sent[8];                       /* what the driver was last told */
 
 /* Information rows. To add one, add its name here and its case in info_value(). */
@@ -1084,6 +1085,7 @@ static void update_leds(Uint32 now)
 		int step = now / 100 % 40;
 		level = (step < 20 ? step : 40 - step) * 255 / 20;
 	}
+	level = level * led_bright / 100;
 	if (!leds_on)                   strcpy(mode, "off");
 	else if (led_mode == M_RAINBOW) strcpy(mode, "flow");
 	else {
@@ -1100,24 +1102,25 @@ static void update_leds(Uint32 now)
 	led_failed = failed;
 }
 
-/* The file holds: on, mode, colour. Older ones hold only the first. */
+/* The file holds: on, mode, colour, brightness. Older ones hold fewer. */
 static void load_leds(void)
 {
-	int on = 1, mode = M_RAINBOW, color = 0;
+	int on = 1, mode = M_RAINBOW, color = 0, bright = 100;
 	FILE *f = fopen(led_file, "r");
 	if (!f) return;                              /* never changed: rainbow */
-	if (fscanf(f, "%d %d %d", &on, &mode, &color) < 1) on = 1;
+	if (fscanf(f, "%d %d %d %d", &on, &mode, &color, &bright) < 1) on = 1;
 	fclose(f);
 	leds_on = on != 0;
 	led_mode = mode >= 0 && mode < NMODE ? mode : M_RAINBOW;
 	led_color = color >= 0 && color < NLED ? color : 0;
+	led_bright = bright >= 10 && bright <= 100 && bright % 10 == 0 ? bright : 100;
 }
 
 static void save_leds(void)
 {
 	FILE *f = fopen(led_file, "w");
 	if (!f) return;
-	fprintf(f, "%d %d %d\n", leds_on, led_mode, led_color);
+	fprintf(f, "%d %d %d %d\n", leds_on, led_mode, led_color, led_bright);
 	fclose(f);
 }
 
@@ -1164,10 +1167,11 @@ static void settings_key(int a)
 	}
 	if (group == G_CUSTOM) {
 		int d = a == A_RIGHT || a == A_OK ? 1 : a == A_LEFT ? -1 : 0;
-		if (a == A_UP) set_row = 0;
-		if (a == A_DOWN && led_mode != M_RAINBOW) set_row = 1;
+		if (a == A_UP && set_row > 0) set_row--;
+		if (a == A_DOWN && led_mode != M_RAINBOW && set_row < 2) set_row++;
 		if (!d) return;
-		if (set_row) led_color = (led_color + NLED + d) % NLED;
+		if (set_row == 1) led_color = (led_color + NLED + d) % NLED;
+		else if (set_row == 2) led_bright = (led_bright / 10 - 1 + 10 + d) % 10 * 10 + 10;
 		else led_mode = (led_mode + NMODE + d) % NMODE;
 		update_leds(SDL_GetTicks());
 		save_leds();
@@ -1286,12 +1290,16 @@ static void draw_page(void)
 			text("Could not reach the joystick LEDs", 1, K_REDL, LW / 2, 110, T_C, 255);
 	} else if (group == G_CUSTOM) {
 		setting_row(0, "Joystick LED mode", MODE_LABEL[led_mode], set_row == 0);
-		if (led_mode != M_RAINBOW)
+		if (led_mode != M_RAINBOW) {
+			char pct[8];
+			snprintf(pct, sizeof(pct), "%d%%", led_bright);
 			setting_row(1, "Color", LED_COLORS[led_color].name, set_row == 1);
+			setting_row(2, "Brightness", pct, set_row == 2);
+		}
 		if (!leds_on)
-			text("Joystick LEDs are turned off in General", 1, K_DIM, LW / 2, 110, T_C, 255);
+			text("Joystick LEDs are turned off in General", 1, K_DIM, LW / 2, 130, T_C, 255);
 		else if (led_failed)
-			text("Could not reach the joystick LEDs", 1, K_REDL, LW / 2, 110, T_C, 255);
+			text("Could not reach the joystick LEDs", 1, K_REDL, LW / 2, 130, T_C, 255);
 	} else
 		draw_info();
 }

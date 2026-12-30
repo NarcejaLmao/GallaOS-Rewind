@@ -213,6 +213,12 @@ int main(int argc, char **argv)
 			update_leds(1000); assert(!strcmp(led_sent, "000000"));
 			handle(A_RIGHT); update_leds(2000); assert(led_mode == M_BREATHE && !strcmp(led_sent, "00ff00"));
 			led_mode = led_color = 0; load_leds(); assert(led_mode == M_BREATHE && led_color == 1);
+			/* brightness: third row, wraps, dims the colour and is remembered */
+			handle(A_RIGHT); handle(A_RIGHT); assert(led_mode == M_SOLID);
+			handle(A_DOWN); handle(A_DOWN); handle(A_DOWN); assert(set_row == 2 && led_bright == 100);
+			handle(A_RIGHT); assert(led_bright == 10 && !strcmp(led_sent, "001900"));
+			handle(A_LEFT); handle(A_LEFT); assert(led_bright == 90 && !strcmp(led_sent, "00e500"));
+			led_bright = 100; load_leds(); assert(led_bright == 90);
 			draw_frame(1 / 30.f, 2.f, 2000);
 			present(); dump("/tmp/custom.ppm", fb, W, H);
 			handle(A_BACK); handle(A_UP); assert(group_sel == 0);
