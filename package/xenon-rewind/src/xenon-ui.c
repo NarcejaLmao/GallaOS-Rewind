@@ -997,6 +997,10 @@ static int volume_key(int a)
 #define DIM_MS   30000     /* without a button press */
 #define OFF_MS  120000
 
+/* 0 = on, 1 = dimmed, 2 = off. Keep this declaration before set_screen(),
+ * which reads and updates it. */
+static int screen_state;
+
 static void write_str(const char *path, const char *v)
 {
 	FILE *f = fopen(path, "w");
@@ -1040,7 +1044,6 @@ static int group_sel, group = -1;              /* group: the open one, or -1 */
 static const char *os_release = "/etc/os-release";
 static char buildroot_ver[64];
 static int leds_on = 1, led_failed;
-static int screen_state;                       /* 0 on, 1 dimmed, 2 off */
 
 enum { M_RAINBOW, M_SOLID, M_BLINK, M_BREATHE, NMODE };
 static const char *const MODE_LABEL[NMODE] = { "Rainbow", "Solid color", "Blinking", "Breathing" };
