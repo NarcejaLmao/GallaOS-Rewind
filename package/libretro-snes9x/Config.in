@@ -1,0 +1,8 @@
+config BR2_PACKAGE_LIBRETRO_SNES9X
+	bool "libretro-snes9x"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  Snes9x, a Super Nintendo emulator, as a libretro core. Its
+	  license does not allow commercial use.
+
+	  https://github.com/libretro/snes9x
