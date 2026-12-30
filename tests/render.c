@@ -160,13 +160,14 @@ int main(int argc, char **argv)
 			dump(argv[3], fb, W, H);
 			handle(A_BACK); assert(!in_list && page == E_GAMES);
 			/* the other systems: each lists only its own kinds of file */
-			assert(sys == 0 && has_games[1] && has_games[2] && has_games[3] && has_games[4]);
+			assert(sys == 0 && has_games[1] && has_games[2] && has_games[3] && has_games[4] && has_games[5]);
 			handle(A_DOWN); assert(sys == 1 && nroms == 2 && strstr(rom_dir, "/GB"));
 			handle(A_DOWN); assert(sys == 2 && nroms == 1 && strstr(art_dir, "/GBC"));
 			handle(A_DOWN); assert(sys == 3 && nroms == 1 && strstr(rom_dir, "/GBA"));
 			handle(A_DOWN); assert(sys == 4 && nroms == 1 && strstr(rom_dir, "/SNES"));
-			handle(A_DOWN); assert(sys == 4);
-			handle(A_UP); handle(A_UP); handle(A_UP); handle(A_UP); assert(sys == 0 && nroms == 2 && rom_sel == 1);
+			handle(A_DOWN); assert(sys == 5 && nroms == 1 && strstr(rom_dir, "/VB"));
+			handle(A_DOWN); assert(sys == 5);
+			handle(A_UP); handle(A_UP); handle(A_UP); handle(A_UP); handle(A_UP); assert(sys == 0 && nroms == 2 && rom_sel == 1);
 			handle(A_BACK);
 			/* favorites: Y adds, the list opens it, Y again removes it */
 			assert(code_to_action(BTN_WEST) == A_FAV);

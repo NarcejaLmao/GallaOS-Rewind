@@ -5,3 +5,4 @@ source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-me
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-gambatte/Config.in"
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-mgba/Config.in"
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-snes9x/Config.in"
+source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-beetle-vb/Config.in"

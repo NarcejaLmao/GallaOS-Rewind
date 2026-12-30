@@ -5,9 +5,9 @@ cd "$(dirname "$0")"
 out=$(mktemp -d)
 gcc -std=gnu11 -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function render.c \
 	-o "$out/render" $(sdl2-config --cflags --libs) -lm
-mkdir -p "$out/roms/NES" "$out/roms/GB" "$out/roms/GBC" "$out/roms/GBA" "$out/roms/SNES"
+mkdir -p "$out/roms/NES" "$out/roms/GB" "$out/roms/GBC" "$out/roms/GBA" "$out/roms/SNES" "$out/roms/VB"
 touch "$out/roms/NES/Test Game (USA).nes" "$out/roms/NES/another.NES" "$out/roms/NES/._junk.nes" "$out/roms/NES/notes.txt"
-touch "$out/roms/GB/Mono.gb" "$out/roms/GB/Dual.GBC" "$out/roms/GB/wrong.nes" "$out/roms/GBC/Color.gbc" "$out/roms/GBA/Advance.gba" "$out/roms/GBA/wrong.gb" "$out/roms/SNES/Super.sfc" "$out/roms/SNES/wrong.nes"
+touch "$out/roms/GB/Mono.gb" "$out/roms/GB/Dual.GBC" "$out/roms/GB/wrong.nes" "$out/roms/GBC/Color.gbc" "$out/roms/GBA/Advance.gba" "$out/roms/GBA/wrong.gb" "$out/roms/SNES/Super.sfc" "$out/roms/SNES/wrong.nes" "$out/roms/VB/Red.vb" "$out/roms/VB/wrong.gba"
 # not executable, like rungame in the repository
 echo 'exit 0' > "$out/ok.sh"
 echo 'exit 1' > "$out/fail.sh"

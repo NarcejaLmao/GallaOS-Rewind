@@ -510,6 +510,7 @@ static const struct { const char *dir, *name, *ext[5]; } SYSTEMS[] = {
 	{ "GBC", "Game Boy Color",                { "gbc", "gb", "zip" } },
 	{ "GBA", "Game Boy Advance",              { "gba", "zip" } },
 	{ "SNES", "Super Nintendo",               { "sfc", "smc", "swc", "fig", "zip" } },
+	{ "VB",  "Virtual Boy",                   { "vb", "vboy", "bin", "zip" } },
 };
 #define NSYS ((int)(sizeof(SYSTEMS) / sizeof(*SYSTEMS)))
 

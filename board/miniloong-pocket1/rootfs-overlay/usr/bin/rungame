@@ -1,5 +1,5 @@
 #!/bin/sh
-# usage: rungame <rom>   Runs an NES, GB, GBC, GBA or SNES game in RetroArch and returns when it is quit.
+# usage: rungame <rom>   Runs an NES, GB, GBC, GBA, SNES or VB game in RetroArch and returns when it is quit.
 rom=$1
 export HOME=/tmp    # the root filesystem is read-only
 ud=${USERDATA:-/userdata}
@@ -11,11 +11,23 @@ GB)  sys=GB  core=gambatte ;;
 GBC) sys=GBC core=gambatte ;;
 GBA) sys=GBA core=mgba ;;
 SNES) sys=SNES core=snes9x ;;
+VB) sys=VB core=mednafen_vb ;;
 *)   sys=NES core=mesen ;;
 esac
 mkdir -p "$SHARE/Saves/$sys" "$SHARE/States/$sys" "$ud/retroarch/remaps" "$ud/retroarch/config" "$SHARE/BIOS"
 cfg=$ud/retroarch/retroarch.cfg
-[ -s "$cfg" ] || cp /etc/retroarch.cfg "$cfg"
+defaults=${DEFAULTS:-/etc/retroarch.cfg}
+if [ "$sys" = VB ]; then
+	# The Virtual Boy has two d-pads, so here the stick is the right one. It has
+	# its own settings file, as RetroArch saves this mapping when it quits.
+	cfg=$ud/retroarch/retroarch-vb.cfg
+	[ -s "$cfg" ] || {
+		sed 's/^input_player1_analog_dpad_mode = .*/input_player1_analog_dpad_mode = "0"/
+			s/^input_player1_l_\([xy]\)_/input_player1_r_\1_/' "$defaults" >"$cfg.tmp" &&
+			mv "$cfg.tmp" "$cfg"
+	}
+fi
+[ -s "$cfg" ] || cp "$defaults" "$cfg"
 printf 'savefile_directory = "%s"\nsavestate_directory = "%s"\n' \
 	"$SHARE/Saves/$sys" "$SHARE/States/$sys" >/tmp/system.cfg
 append="/etc/retroarch-fixed.cfg|/tmp/system.cfg"

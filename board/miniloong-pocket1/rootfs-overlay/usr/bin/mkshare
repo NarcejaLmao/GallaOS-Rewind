@@ -121,7 +121,7 @@ fi
 mkdir -p "$MNT/Galla"
 mount -o bind "$MNT/Galla" "$USERDATA" || say "could not mount the settings folder"
 mkdir -p "$MNT/BIOS"
-for sys in NES GB GBC GBA SNES; do
+for sys in NES GB GBC GBA SNES VB; do
 	mkdir -p "$MNT/Roms/$sys" "$MNT/Artwork/$sys" "$MNT/Saves/$sys" "$MNT/States/$sys"
 done
 sync

@@ -28,4 +28,14 @@ grep -q launcher "$L/launcher.log"; grep -q "kernel says hi" "$L/kernel.log"
 # SHARE not mounted: nothing is written under its mount point
 rm -r "$L"; : >"$MOUNTS"; run "$T/Roms/GB/one.gb"
 [ ! -e "$L" ]
+
+# Virtual Boy gets its own settings file, with the stick as the right d-pad
+export DEFAULTS="$bin/../../etc/retroarch.cfg"
+run "$T/Roms/VB/three.vb"
+vb=$USERDATA/retroarch/retroarch-vb.cfg
+grep -q '^input_player1_analog_dpad_mode = "0"' "$vb"
+grep -q '^input_player1_r_x_minus_axis = "-0"' "$vb"
+grep -q '^input_player1_r_y_plus_axis = "+1"' "$vb"
+! grep -q '^input_player1_l_[xy]_' "$vb"
+cmp -s "$T/cfg" "$USERDATA/retroarch/retroarch.cfg"    # the shared one is untouched
 echo "logs ok"
