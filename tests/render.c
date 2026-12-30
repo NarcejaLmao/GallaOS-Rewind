@@ -179,13 +179,16 @@ int main(int argc, char **argv)
 			sel = E_APPS; handle(A_RIGHT);
 			assert(!handle(A_OK) && page == E_SETTINGS);
 			/* General > joystick LEDs: applied and remembered */
-			char dev[] = "/tmp/ledXXXXXX", conf[] = "/tmp/ledcfgXXXXXX", got[8] = "";
-			close(mkstemp(dev)); close(mkstemp(conf));
-			led_dev = dev; led_file = conf;
+			char conf[] = "/tmp/ledcfgXXXXXX", got[64] = "";
+			int led_fd = mkstemp(conf); assert(led_fd >= 0); close(led_fd);
+			led_file = conf;
+			FILE *lf = fopen(conf, "w");
+			assert(lf); fputs("1 0 0 100\n", lf); fclose(lf);
+			load_leds(); assert(leds_on);
 			handle(A_OK); assert(group == G_GENERAL && leds_on);
 			handle(A_DOWN); handle(A_OK); assert(!leds_on);
-			FILE *lf = fopen(dev, "r");
-			assert(lf && fgets(got, sizeof(got), lf) && !strcmp(got, "off"));
+			lf = fopen(conf, "r");
+			assert(lf && fgets(got, sizeof(got), lf) && got[0] == '0');
 			fclose(lf);
 			leds_on = 1; load_leds(); assert(!leds_on);
 			draw_frame(1 / 30.f, 2.f, 2000);
@@ -205,7 +208,7 @@ int main(int argc, char **argv)
 			/* Customizability remains a frontend preference page.  Hardware LED
 			 * effects are owned by galla-displayd, not the launcher test. */
 			handle(A_BACK); handle(A_UP); assert(group_sel == 0);
-			unlink(dev); unlink(conf);
+			unlink(conf);
 			char rel[] = "/tmp/osrelXXXXXX";
 			FILE *rf = fdopen(mkstemp(rel), "w");
 			fputs("NAME=Buildroot\nVERSION=2025.02-gabc\nVERSION_ID=2025.02\n", rf);
