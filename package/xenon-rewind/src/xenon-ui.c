@@ -508,6 +508,7 @@ static const struct { const char *dir, *name, *ext[5]; } SYSTEMS[] = {
 	{ "NES", "Nintendo Entertainment System", { "nes", "unf", "unif", "zip" } },
 	{ "GB",  "Game Boy",                      { "gb", "gbc", "dmg", "zip" } },
 	{ "GBC", "Game Boy Color",                { "gbc", "gb", "zip" } },
+	{ "GBA", "Game Boy Advance",              { "gba", "zip" } },
 };
 #define NSYS ((int)(sizeof(SYSTEMS) / sizeof(*SYSTEMS)))
 
@@ -844,7 +845,7 @@ static void draw_games(void)
 		}
 		if (y == 52) {
 			text("No games yet", 1, K_DIM, LW / 2, 100, T_C, 255);
-			text("Put roms in SHARE:/Roms/NES, GB or GBC", 1, K_DIM, LW / 2, 118, T_C, 255);
+			text("Put roms in SHARE:/Roms/NES, GB, GBC or GBA", 1, K_DIM, LW / 2, 118, T_C, 255);
 		}
 		return;
 	}

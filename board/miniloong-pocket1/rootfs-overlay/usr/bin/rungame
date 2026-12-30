@@ -1,5 +1,5 @@
 #!/bin/sh
-# usage: rungame <rom>   Runs an NES, GB or GBC game in RetroArch and returns when it is quit.
+# usage: rungame <rom>   Runs an NES, GB, GBC or GBA game in RetroArch and returns when it is quit.
 rom=$1
 export HOME=/tmp    # the root filesystem is read-only
 ud=${USERDATA:-/userdata}
@@ -9,6 +9,7 @@ dir=${rom%/*}
 case ${dir##*/} in
 GB)  sys=GB  core=gambatte ;;
 GBC) sys=GBC core=gambatte ;;
+GBA) sys=GBA core=mgba ;;
 *)   sys=NES core=mesen ;;
 esac
 mkdir -p "$SHARE/Saves/$sys" "$SHARE/States/$sys" "$ud/retroarch/remaps" "$ud/retroarch/config" "$SHARE/BIOS"
