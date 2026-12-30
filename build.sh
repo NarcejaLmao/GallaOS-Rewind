@@ -70,7 +70,7 @@ if compgen -G "$OUTPUT/build/aurknix-boot-*/.stamp_images_installed" >/dev/null;
 fi
 
 if compgen -G "$OUTPUT/build/retroarch-*/.stamp_built" >/dev/null; then
-	cp "$ROOT/package/retroarch/galla_gfx.c" "$OUTPUT"/build/retroarch-*/gfx/drivers/
+	cp "$ROOT/package/emulators/standalone/retroarch/galla_gfx.c" "$OUTPUT"/build/retroarch-*/gfx/drivers/
 	br retroarch-rebuild
 fi
 
