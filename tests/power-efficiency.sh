@@ -25,8 +25,9 @@ SYSFS_ROOT="$sys" sh "$root/board/miniloong-pocket1/rootfs-overlay/usr/sbin/gall
 for p in policy0 policy4; do
     [ "$(cat "$sys/devices/system/cpu/cpufreq/$p/energy_performance_preference")" = balance_power ]
 done
-grep -q '/usr/sbin/galla-performance game' "$root/board/miniloong-pocket1/rootfs-overlay/usr/bin/rungame"
-grep -q '/usr/sbin/galla-performance menu' "$root/board/miniloong-pocket1/rootfs-overlay/usr/bin/rungame"
+grep -q '^GALLA_PERFORMANCE=.*galla-performance' "$root/board/miniloong-pocket1/rootfs-overlay/usr/bin/rungame"
+grep -q '^set_performance game$' "$root/board/miniloong-pocket1/rootfs-overlay/usr/bin/rungame"
+grep -q '^set_performance menu$' "$root/board/miniloong-pocket1/rootfs-overlay/usr/bin/rungame"
 if grep -q 'echo performance >' "$root/board/miniloong-pocket1/rootfs-overlay/usr/bin/rungame"; then
     echo 'rungame still pins the CPU to performance governor' >&2
     exit 1

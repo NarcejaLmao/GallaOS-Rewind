@@ -52,6 +52,13 @@ printf '%s_enable = "%s"\n' sort_savefiles_by_content "$by_content" \
 [ -n "$sys" ] || printf 'rgui_browser_directory = "%s"\n' "$SHARE/Roms" >>/tmp/system.cfg
 append="/etc/retroarch-fixed.cfg|/tmp/system.cfg"
 
+# Keep the launcher testable on hosts where the target-only helper is absent.
+# On the handheld this resolves to the installed rootfs-overlay service.
+GALLA_PERFORMANCE=${GALLA_PERFORMANCE:-/usr/sbin/galla-performance}
+set_performance() {
+	[ ! -x "$GALLA_PERFORMANCE" ] || "$GALLA_PERFORMANCE" "$1"
+}
+
 # The codec starts silent: route it to the headphone output (which also feeds the
 # speaker amplifier) and pick the card by name, as HDMI may be numbered first.
 card=$(sed -n 's/^ *\([0-9][0-9]*\) *\[rk817.*/\1/p' /proc/asound/cards 2>/dev/null | head -n 1)
@@ -65,7 +72,7 @@ fi
 
 # Keep full peak CPU/GPU performance available, but scale clocks to demand
 # instead of pinning every CPU core at maximum frequency for the whole game.
-/usr/sbin/galla-performance game
+set_performance game
 
 # RetroArch's log goes to Logs on SHARE, keeping the one from the game before.
 # Without SHARE it stays in /tmp.
@@ -94,7 +101,7 @@ done
 for f in /sys/class/thermal/thermal_zone*/temp; do
 	[ ! -r "$f" ] || echo "rungame: $f = $(cat "$f" 2>/dev/null)" >>"$log"
 done
-/usr/sbin/galla-performance menu
+set_performance menu
 /bin/sh "${SAVELOGS:-/usr/bin/savelogs}"
 sync
 exit $status
