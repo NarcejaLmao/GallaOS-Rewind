@@ -191,11 +191,13 @@ int main(int argc, char **argv)
 			handle(A_DOWN); assert(!run_game());
 			assert(rom_sel == 0 && nroms == 2 && !strcmp(roms[1]->d_name, "another.NES"));
 			handle(A_BACK); sel = E_HISTORY; handle(A_RIGHT);
-			/* Applications: opens, is empty, B goes back */
+			/* Applications: RetroArch opens without joining History, B goes back */
 			assert(sel == E_APPS && !handle(A_OK) && page == E_APPS);
 			draw_frame(1 / 30.f, 2.f, 2000);
 			present(); dump("/tmp/apps.ppm", fb, W, H);
-			handle(A_OK); assert(page == E_APPS && !launch);
+			handle(A_OK); assert(page == E_APPS && launch); launch = 0;
+			int played = history.n;
+			runner = getenv("RUN_OK"); assert(!run_game() && history.n == played);
 			handle(A_BACK); assert(page == -1);
 			draw_frame(1 / 30.f, 2.f, 2000);
 			present(); dump("/tmp/main.ppm", fb, W, H);

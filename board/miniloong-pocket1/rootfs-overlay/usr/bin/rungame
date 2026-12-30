@@ -1,12 +1,15 @@
 #!/bin/sh
 # usage: rungame <rom>   Runs an NES, GB, GBC, GBA, SNES or VB game in RetroArch and returns when it is quit.
+#        rungame --menu  Opens RetroArch's own menu, with no game loaded.
 rom=$1
 export HOME=/tmp    # the root filesystem is read-only
 ud=${USERDATA:-/userdata}
 SHARE=${SHARE:-/mnt/share}
 # The folder under Roms names the system, which also works for zipped games.
 dir=${rom%/*}
+[ "$rom" != --menu ] || dir=menu
 case ${dir##*/} in
+menu) sys= core= ;;
 GB)  sys=GB  core=gambatte ;;
 GBC) sys=GBC core=gambatte ;;
 GBA) sys=GBA core=mgba ;;
@@ -28,8 +31,15 @@ if [ "$sys" = VB ]; then
 	}
 fi
 [ -s "$cfg" ] || cp "$defaults" "$cfg"
-printf 'savefile_directory = "%s"\nsavestate_directory = "%s"\n' \
-	"$SHARE/Saves/$sys" "$SHARE/States/$sys" >/tmp/system.cfg
+# From the menu the system is not known until a game is picked, so RetroArch adds
+# the game's folder name itself, which gives the same save paths.
+by_content=false
+[ -n "$sys" ] || by_content=true
+printf '%s_directory = "%s"\n' savefile "$SHARE/Saves${sys:+/$sys}" \
+	savestate "$SHARE/States${sys:+/$sys}" >/tmp/system.cfg
+printf '%s_enable = "%s"\n' sort_savefiles_by_content "$by_content" \
+	sort_savestates_by_content "$by_content" >>/tmp/system.cfg
+[ -n "$sys" ] || printf 'rgui_browser_directory = "%s"\n' "$SHARE/Roms" >>/tmp/system.cfg
 append="/etc/retroarch-fixed.cfg|/tmp/system.cfg"
 
 # The codec starts silent: route it to the headphone output (which also feeds the
@@ -56,7 +66,13 @@ log=$logs/retroarch.log
 [ ! -f "$log" ] || mv -f "$log" "$logs/retroarch.prev.log"
 echo "rungame: $core $rom" >"$log"
 
-"${RETROARCH:-/usr/bin/retroarch}" -v -c "$cfg" --appendconfig="$append" -L "/usr/lib/libretro/${core}_libretro.so" "$rom" >>"$log" 2>&1
+if [ -n "$core" ]; then
+	set -- -L "/usr/lib/libretro/${core}_libretro.so" "$rom"
+else
+	set -- --menu
+fi
+
+"${RETROARCH:-/usr/bin/retroarch}" -v -c "$cfg" --appendconfig="$append" "$@" >>"$log" 2>&1
 status=$?
 echo "rungame: retroarch exit status $status" >>"$log"
 # For tracking down slow games: CPU governor, clock (kHz) and temperature

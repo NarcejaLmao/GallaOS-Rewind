@@ -869,7 +869,10 @@ static void draw_games(void)
 static void draw_apps(void)
 {
 	text(MAIN_LABEL[E_APPS], 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
-	text("No applications yet", 1, K_DIM, LW / 2, 100, T_C, 255);
+	pbox(MARGIN, 52, LW - 2 * MARGIN, 18, K_RED, K_WHITE);
+	text("RetroArch", 1, K_WHITE, LW / 2, 57, T_C, 255);
+	if (launch_failed)
+		text("Could not start RetroArch", 1, K_REDL, LW / 2, FOOT_Y - 17, T_C, 255);
 }
 
 static void draw_page(void);
@@ -908,8 +911,9 @@ static void draw_frame(float dt, float t, Uint32 now)
 			draw_footer(open, 3);
 		}
 	} else if (page == E_APPS) {
+		static const Hint app[] = { { "A", "Open" }, { "B", "Back" } };
 		draw_apps();
-		draw_footer(back, 1);
+		draw_footer(app, 2);
 	} else if (page >= 0) {
 		static const Hint set[] = { { "A", "Select" }, { "B", "Back" } };
 		draw_page();
@@ -1400,6 +1404,7 @@ static int handle(int a)
 	if (page >= 0) {
 		if (page == E_SETTINGS) settings_key(a);
 		else if (a == A_BACK) page = -1;
+		else if (a == A_OK && page == E_APPS) launch = 1;
 		return 0;
 	}
 	if (a == A_LEFT)  sel = (sel + NENTRY - 1) % NENTRY;
@@ -1410,8 +1415,8 @@ static int handle(int a)
 		if (sel == E_RESTART || sel == E_POWEROFF) { confirm = sel; return 0; }
 		page = sel;
 		if (page == E_SETTINGS) { group = -1; group_sel = 0; return 0; }
-		if (page == E_APPS) return 0;
 		rom_top = launch_failed = 0;
+		if (page == E_APPS) return 0;
 		if (page == E_GAMES) {
 			load_saved(&favs);
 			rom_sel = sys_sel[sys];
@@ -1452,18 +1457,22 @@ static void signal_game(const char *sig)
 	if (system(cmd)) fprintf(stderr, "xenon-ui: could not run '%s'\n", cmd);
 }
 
-/* Blocks until the game is quit. Returns 0 if it ended normally or was force quit. */
+/* Blocks until the game, or RetroArch opened from Applications, is quit. Returns 0 if it ended normally or was force quit. */
 static int run_game(void)
 {
 	char path[PATH_MAX];
 	int status;
 	/* recorded before the game runs, so it is kept even if the power goes */
-	char key[KEYLEN];
-	game_key(key, rom_sel);
-	load_saved(&history);
-	add_saved(&history, key);
-	write_saved(&history);
-	snprintf(path, sizeof(path), "%s/%s", rom_root, key);
+	if (page == E_APPS) {                    /* no game, so nothing for History */
+		snprintf(path, sizeof(path), "--menu");
+	} else {
+		char key[KEYLEN];
+		game_key(key, rom_sel);
+		load_saved(&history);
+		add_saved(&history, key);
+		write_saved(&history);
+		snprintf(path, sizeof(path), "%s/%s", rom_root, key);
+	}
 	pid_t pid = fork();
 	if (pid < 0) return -1;
 	if (!pid) {
@@ -1545,7 +1554,7 @@ int main(void)
 			}
 		if (launch) {
 			launch = 0;
-			show_message("Starting game...");
+			show_message(page == E_APPS ? "Starting RetroArch..." : "Starting game...");
 			launch_failed = run_game() != 0;
 			now = last = SDL_GetTicks();
 		}

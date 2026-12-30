@@ -38,4 +38,12 @@ grep -q '^input_player1_r_x_minus_axis = "-0"' "$vb"
 grep -q '^input_player1_r_y_plus_axis = "+1"' "$vb"
 ! grep -q '^input_player1_l_[xy]_' "$vb"
 cmp -s "$T/cfg" "$USERDATA/retroarch/retroarch.cfg"    # the shared one is untouched
+# Applications > RetroArch: its menu, with no core and no game
+grep -q 'sort_savefiles_by_content_enable = "false"' /tmp/system.cfg
+run --menu
+echo "x $SHARE exfat rw" >"$MOUNTS"; run --menu
+grep -q '^out .*--menu$' "$L/retroarch.log"; ! grep -q '^out .* -L ' "$L/retroarch.log"
+grep -q "savefile_directory = \"$SHARE/Saves\"" /tmp/system.cfg
+grep -q 'sort_savefiles_by_content_enable = "true"' /tmp/system.cfg
+grep -q "rgui_browser_directory = \"$SHARE/Roms\"" /tmp/system.cfg
 echo "logs ok"
