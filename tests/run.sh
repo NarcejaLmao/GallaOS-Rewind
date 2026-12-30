@@ -33,3 +33,5 @@ sh ./system-layout.sh
 sh ./genesis-plus-gx.sh
 sh ./power-timeouts.sh
 sh ./date-time.sh
+
+sh ./power-efficiency.sh

@@ -1,10 +1,53 @@
 #!/bin/sh
-# System performance policy. Game launcher temporarily selects performance and
-# restores this menu governor when the emulator exits.
-policy=/sys/devices/system/cpu/cpufreq/policy0/scaling_governor
-[ -w "$policy" ] || exit 0
-case ${1:-menu} in
-    menu) echo schedutil >"$policy" ;;
-    game) echo performance >"$policy" ;;
+# Dynamic frequency policy: retain full peak clocks while avoiding a fixed
+# maximum clock when the CPU/GPU are idle. schedutil scales to demand and keeps
+# each policy's existing min/max limits unchanged.
+set -u
+SYSFS_ROOT=${SYSFS_ROOT:-/sys}
+mode=${1:-menu}
+case $mode in
+    menu) epp=balance_power ;;
+    game) epp=performance ;;
     *) echo "usage: galla-performance menu|game" >&2; exit 2 ;;
 esac
+
+set_policy() {
+    dir=$1
+    [ -d "$dir" ] || return 0
+    gov="$dir/scaling_governor"
+    avail="$dir/scaling_available_governors"
+    [ -w "$gov" ] || return 0
+    supported=$(cat "$avail" 2>/dev/null || true)
+    if printf '%s\n' "$supported" | grep -qw schedutil; then
+        printf 'schedutil\n' >"$gov" 2>/dev/null || true
+    elif printf '%s\n' "$supported" | grep -qw ondemand; then
+        printf 'ondemand\n' >"$gov" 2>/dev/null || true
+    fi
+    # EPP is advisory and only exists on some cpufreq drivers. In game mode,
+    # prefer responsiveness without pinning the CPU at its maximum frequency.
+    epp_file="$dir/energy_performance_preference"
+    epp_avail="$dir/energy_performance_available_preferences"
+    if [ -w "$epp_file" ] && [ -r "$epp_avail" ] &&
+       grep -qw "$epp" "$epp_avail" 2>/dev/null; then
+        printf '%s\n' "$epp" >"$epp_file" 2>/dev/null || true
+    fi
+}
+
+found=0
+for policy in "$SYSFS_ROOT"/devices/system/cpu/cpufreq/policy*; do
+    [ -d "$policy" ] || continue
+    set_policy "$policy"
+    found=1
+done
+# Dynamic GPU/devfreq scaling keeps the driver's existing frequency limits;
+# only switch to a demand-based governor when the driver advertises it.
+for dev in "$SYSFS_ROOT"/class/devfreq/*; do
+    [ -d "$dev" ] || continue
+    gov="$dev/governor"
+    avail="$dev/available_governors"
+    [ -w "$gov" ] && [ -r "$avail" ] || continue
+    if grep -qw simple_ondemand "$avail" 2>/dev/null; then
+        printf 'simple_ondemand\n' >"$gov" 2>/dev/null || true
+    fi
+done
+exit 0

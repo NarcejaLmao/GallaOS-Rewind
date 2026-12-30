@@ -63,10 +63,9 @@ if [ -n "$card" ]; then
 	append="$append|/tmp/audio.cfg"
 fi
 
-# Full CPU speed while a game runs, then back to what it was.
-gov=${GOV:-/sys/devices/system/cpu/cpufreq/policy0/scaling_governor}
-old=$(cat "$gov" 2>/dev/null)
-[ -z "$old" ] || echo performance >"$gov"
+# Keep full peak CPU/GPU performance available, but scale clocks to demand
+# instead of pinning every CPU core at maximum frequency for the whole game.
+/usr/sbin/galla-performance game
 
 # RetroArch's log goes to Logs on SHARE, keeping the one from the game before.
 # Without SHARE it stays in /tmp.
@@ -85,13 +84,17 @@ fi
 "${RETROARCH:-/usr/bin/retroarch}" -v -c "$cfg" --appendconfig="$append" "$@" >>"$log" 2>&1
 status=$?
 echo "rungame: retroarch exit status $status" >>"$log"
-# For tracking down slow games: CPU governor, clock (kHz) and temperature
-# (millidegrees C), read before the governor is put back.
-for f in "$gov" "${gov%/*}/scaling_cur_freq" "${gov%/*}/cpuinfo_max_freq" \
-	/sys/class/thermal/thermal_zone*/temp; do
+# Record active CPU policy, clocks and temperature for performance debugging.
+for policy in /sys/devices/system/cpu/cpufreq/policy*; do
+	[ -d "$policy" ] || continue
+	for f in "$policy/scaling_governor" "$policy/scaling_cur_freq" "$policy/cpuinfo_max_freq"; do
+		[ ! -r "$f" ] || echo "rungame: $f = $(cat "$f" 2>/dev/null)" >>"$log"
+	done
+done
+for f in /sys/class/thermal/thermal_zone*/temp; do
 	[ ! -r "$f" ] || echo "rungame: $f = $(cat "$f" 2>/dev/null)" >>"$log"
 done
-[ -z "$old" ] || echo "$old" >"$gov"
+/usr/sbin/galla-performance menu
 /bin/sh "${SAVELOGS:-/usr/bin/savelogs}"
 sync
 exit $status
