@@ -1041,31 +1041,8 @@ static int volume_key(int a)
 	return a == A_VOLUP || a == A_VOLDOWN;
 }
 
-/* ---------------------------------------------------------------- power */
-
-#define DIM_MS   30000     /* without a button press */
-#define OFF_MS  120000
-
-/* 0 = on, 1 = dimmed, 2 = off. Keep this declaration before set_screen(),
- * which reads and updates it. */
-static int screen_state;
-
-static void write_str(const char *path, const char *v)
-{
-	FILE *f = fopen(path, "w");
-	if (!f) return;
-	fputs(v, f);
-	fclose(f);
-}
-
-static void set_screen(int want)
-{
-	char value[8];
-	snprintf(value, sizeof(value), "%d\n", want);
-	write_str("/run/galla-screen-state", value); /* display service owns the hardware */
-	screen_state = want;
-}
-
+/* Idle dimming and automatic suspend are system services. Xenon only edits
+ * their persisted policy; galla-powerd observes input system-wide. */
 /* ------------------------------------------------------------- settings */
 
 /* LED preferences are UI-owned data; galla-displayd applies them to hardware. */
@@ -1080,6 +1057,36 @@ static const struct { const char *name; unsigned rgb; } LED_COLORS[] = {
 static int led_mode, led_color;
 static int led_bright = 100;
 static int set_row;
+
+#define POWER_SETTINGS_FILE "/userdata/power-settings"
+static const int timeout_values[] = { 0, 15, 30, 60, 120, 300, 600, 900, 1800 };
+static const char *const timeout_labels[] = { "Never", "15 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes", "10 minutes", "15 minutes", "30 minutes" };
+#define N_TIMEOUTS ((int)(sizeof(timeout_values) / sizeof(timeout_values[0])))
+static int dim_timeout = 30;
+static int suspend_timeout = 300;
+
+static int timeout_index(int seconds)
+{
+	for (int i = 0; i < N_TIMEOUTS; i++) if (timeout_values[i] == seconds) return i;
+	return 2;
+}
+
+static void load_power_settings(void)
+{
+	FILE *f = fopen(POWER_SETTINGS_FILE, "r");
+	int dim = 30, suspend = 300;
+	if (f) { if (fscanf(f, "%d %d", &dim, &suspend) < 1) dim = 30; fclose(f); }
+	dim_timeout = timeout_values[timeout_index(dim)];
+	suspend_timeout = timeout_values[timeout_index(suspend)];
+}
+
+static void save_power_settings(void)
+{
+	FILE *f = fopen(POWER_SETTINGS_FILE, "w");
+	if (!f) return;
+	fprintf(f, "%d %d\n", dim_timeout, suspend_timeout);
+	fclose(f);
+}
 
 /* The file holds: on, mode, colour, brightness. Older ones hold fewer. */
 static void load_leds(void)
@@ -1238,13 +1245,23 @@ static void settings_key(int a)
 		if (info_sel < info_top) info_top = info_sel;
 		if (info_sel >= info_top + INFO_SHOWN) info_top = info_sel - INFO_SHOWN + 1;
 	}
-	if (group == G_GENERAL) {                   /* rows: time zone, joystick LEDs */
-		if (a == A_UP) set_row = 0;
-		if (a == A_DOWN) set_row = 1;
-		if (set_row == 0 && a == A_OK) tz_picker();
-		if (!set_row || (a != A_OK && a != A_LEFT && a != A_RIGHT)) return;
-		leds_on = !leds_on;
-		save_leds();
+	if (group == G_GENERAL) {                   /* timezone, LEDs, idle dim, auto suspend */
+		if (a == A_UP && set_row > 0) set_row--;
+		if (a == A_DOWN && set_row < 3) set_row++;
+		if (set_row == 0 && a == A_OK) { tz_picker(); return; }
+		if (set_row == 1 && (a == A_OK || a == A_LEFT || a == A_RIGHT)) {
+			leds_on = !leds_on;
+			save_leds();
+			return;
+		}
+		if (set_row == 2 || set_row == 3) {
+			int d = a == A_RIGHT || a == A_OK ? 1 : a == A_LEFT ? -1 : 0;
+			if (!d) return;
+			int *value = set_row == 2 ? &dim_timeout : &suspend_timeout;
+			int idx = (timeout_index(*value) + N_TIMEOUTS + d) % N_TIMEOUTS;
+			*value = timeout_values[idx];
+			save_power_settings();
+		}
 	}
 	if (group == G_CUSTOM) {
 		int d = a == A_RIGHT || a == A_OK ? 1 : a == A_LEFT ? -1 : 0;
@@ -1375,6 +1392,8 @@ static void draw_page(void)
 	} else if (group == G_GENERAL) {
 		setting_row(0, "Time zone", tz_label(tz_name), set_row == 0);
 		setting_row(1, "Enable Joystick LEDs", leds_on ? "On" : "Off", set_row == 1);
+		setting_row(2, "Display idle dim", timeout_labels[timeout_index(dim_timeout)], set_row == 2);
+		setting_row(3, "Auto suspend", timeout_labels[timeout_index(suspend_timeout)], set_row == 3);
 	} else if (group == G_CUSTOM) {
 		setting_row(0, "Joystick LED mode", MODE_LABEL[led_mode], set_row == 0);
 		int colored = led_mode != M_RAINBOW;
@@ -1570,18 +1589,16 @@ int main(void)
 	splash_wait(SPLASH_STAMP);
 	load_leds();
 	load_tz();
+	load_power_settings();
 
 	/* no need for full speed in the menu; rungame raises it for games */
 
-	Uint32 last = SDL_GetTicks(), rescan = 0, pressed = last;
+	Uint32 last = SDL_GetTicks(), rescan = 0;
 	for (;;) {
 		Uint32 now = SDL_GetTicks();
 		int a;
 		if (now >= rescan) { scan_input(); rescan = now + 2000; }
 		while ((a = poll_input())) {
-			pressed = now;
-			if (screen_state == 2) { set_screen(0); continue; }  /* only wakes */
-			if (screen_state) set_screen(0);
 			if (handle(a)) {
 				const char *cmd = confirm == E_RESTART ? "/sbin/reboot" : "/sbin/poweroff";
 				show_message(confirm == E_RESTART ? "Restarting..." : "Powering off...");
@@ -1593,17 +1610,12 @@ int main(void)
 			launch = 0;
 			show_message(page == E_APPS ? "Starting RetroArch..." : "Starting game...");
 			launch_failed = run_game() != 0;
-			now = last = pressed = SDL_GetTicks();
+			now = last = SDL_GetTicks();
 		}
 		update_battery(now);
-		Uint32 idle = now - pressed;
-		int want = idle >= OFF_MS ? 2 : idle >= DIM_MS ? 1 : 0;
-		if (want != screen_state) set_screen(want);
-		if (screen_state != 2) {
-			draw_frame((now - last) / 1000.f, now / 1000.f, now);
-			present();
-		}
+		draw_frame((now - last) / 1000.f, now / 1000.f, now);
+		present();
 		last = now;
-		SDL_Delay(idle < 10000 ? 33 : 100);
+		SDL_Delay(33);
 	}
 }
