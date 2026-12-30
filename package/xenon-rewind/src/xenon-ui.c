@@ -512,6 +512,8 @@ static const struct { const char *dir, *name, *ext[5]; } SYSTEMS[] = {
 	{ "GBA", "Game Boy Advance",              { "gba", "zip" } },
 	{ "SNES", "Super Nintendo",               { "sfc", "smc", "swc", "fig", "zip" } },
 	{ "VB",  "Virtual Boy",                   { "vb", "vboy", "bin", "zip" } },
+	/* not .bin: a disc is listed once, by its .cue */
+	{ "PSX", "PlayStation",                   { "cue", "chd", "pbp", "m3u", "iso" } },
 };
 #define NSYS ((int)(sizeof(SYSTEMS) / sizeof(*SYSTEMS)))
 

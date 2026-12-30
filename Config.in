@@ -6,3 +6,4 @@ source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-ga
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-mgba/Config.in"
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-snes9x/Config.in"
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-beetle-vb/Config.in"
+source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-pcsx-rearmed/Config.in"

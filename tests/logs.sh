@@ -38,6 +38,9 @@ grep -q '^input_player1_r_x_minus_axis = "-0"' "$vb"
 grep -q '^input_player1_r_y_plus_axis = "+1"' "$vb"
 ! grep -q '^input_player1_l_[xy]_' "$vb"
 cmp -s "$T/cfg" "$USERDATA/retroarch/retroarch.cfg"    # the shared one is untouched
+run "$T/Roms/PSX/four.cue"
+grep -q "pcsx_rearmed .*four.cue" /tmp/retroarch.log
+grep -q '^input_player1_l2_btn = "6"' "$USERDATA/retroarch/retroarch-psx.cfg"
 # Applications > RetroArch: its menu, with no core and no game
 grep -q 'sort_savefiles_by_content_enable = "false"' /tmp/system.cfg
 run --menu

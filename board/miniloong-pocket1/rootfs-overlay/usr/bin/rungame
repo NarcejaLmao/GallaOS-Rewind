@@ -1,5 +1,5 @@
 #!/bin/sh
-# usage: rungame <rom>   Runs an NES, GB, GBC, GBA, SNES or VB game in RetroArch and returns when it is quit.
+# usage: rungame <rom>   Runs an NES, GB, GBC, GBA, SNES, VB or PSX game in RetroArch and returns when it is quit.
 #        rungame --menu  Opens RetroArch's own menu, with no game loaded.
 rom=$1
 export HOME=/tmp    # the root filesystem is read-only
@@ -15,6 +15,7 @@ GBC) sys=GBC core=gambatte ;;
 GBA) sys=GBA core=mgba ;;
 SNES) sys=SNES core=snes9x ;;
 VB) sys=VB core=mednafen_vb ;;
+PSX) sys=PSX core=pcsx_rearmed ;;
 *)   sys=NES core=mesen ;;
 esac
 mkdir -p "$SHARE/Saves/$sys" "$SHARE/States/$sys" "$ud/retroarch/remaps" "$ud/retroarch/config" "$SHARE/BIOS"
@@ -30,6 +31,9 @@ if [ "$sys" = VB ]; then
 			mv "$cfg.tmp" "$cfg"
 	}
 fi
+# PlayStation has its own settings file too, so it starts with L2 and R2 bound
+# even where the shared one was saved without them.
+[ "$sys" != PSX ] || cfg=$ud/retroarch/retroarch-psx.cfg
 [ -s "$cfg" ] || cp "$defaults" "$cfg"
 # From the menu the system is not known until a game is picked, so RetroArch adds
 # the game's folder name itself, which gives the same save paths.
