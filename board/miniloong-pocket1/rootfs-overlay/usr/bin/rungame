@@ -21,11 +21,22 @@ MasterSystem) sys=MasterSystem core=genesis_plus_gx ;;
 GameGear) sys=GameGear core=genesis_plus_gx ;;
 SG1000) sys=SG1000 core=genesis_plus_gx ;;
 PICO) sys=PICO core=genesis_plus_gx ;;
+MSX) sys=MSX core=bluemsx ;;
 VB) sys=VB core=mednafen_vb ;;
 PSX) sys=PSX core=pcsx_rearmed ;;
 *)   sys=NES core=mesen ;;
 esac
 mkdir -p "$SHARE/Saves/$sys" "$SHARE/States/$sys" "$ud/retroarch/remaps" "$ud/retroarch/config" "$SHARE/BIOS"
+# blueMSX looks for its machine definitions and ROM database under the
+# RetroArch system directory (/mnt/share/BIOS). Seed them from the image when
+# present, without overwriting user-provided updates on the shared partition.
+if [ "$sys" = MSX ]; then
+	for asset in Machines Databases; do
+		if [ ! -e "$SHARE/BIOS/$asset" ] && [ -d "/usr/share/retroarch/system/$asset" ]; then
+			cp -a "/usr/share/retroarch/system/$asset" "$SHARE/BIOS/$asset"
+		fi
+	done
+fi
 cfg=$ud/retroarch/retroarch.cfg
 defaults=${DEFAULTS:-/etc/retroarch.cfg}
 if [ "$sys" = VB ]; then

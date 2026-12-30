@@ -1,0 +1,12 @@
+config BR2_PACKAGE_LIBRETRO_BLUEMSX
+	bool "libretro-bluemsx"
+	depends on BR2_aarch64
+	help
+	  blueMSX libretro core for Microsoft MSX, MSX2, MSX2+ and MSX turbo R.
+	  It also supports related SVI, ColecoVision and Sega SG-1000 systems.
+
+	  The core requires the blueMSX Machines/ and Databases/ system folders.
+	  Freely redistributable C-BIOS machine definitions are included upstream;
+	  other machines may require user-supplied firmware ROMs.
+
+	  https://github.com/libretro/blueMSX-libretro
