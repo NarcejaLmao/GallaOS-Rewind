@@ -30,3 +30,4 @@ sh ./bootlog.sh
 sh ./logs.sh
 
 sh ./system-layout.sh
+sh ./genesis-plus-gx.sh

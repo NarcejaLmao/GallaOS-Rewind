@@ -1,5 +1,5 @@
 #!/bin/sh
-# usage: rungame <rom>   Runs an NES, GB, GBC, GBA, SNES, VB or PSX game in RetroArch and returns when it is quit.
+# usage: rungame <rom>   Runs a supported game in RetroArch and returns when it is quit.
 #        rungame --menu  Opens RetroArch's own menu, with no game loaded.
 rom=$1
 export HOME=/tmp    # the root filesystem is read-only
@@ -14,6 +14,12 @@ GB)  sys=GB  core=gambatte ;;
 GBC) sys=GBC core=gambatte ;;
 GBA) sys=GBA core=mgba ;;
 SNES) sys=SNES core=snes9x ;;
+MegaDrive) sys=MegaDrive core=genesis_plus_gx ;;
+SegaCD) sys=SegaCD core=genesis_plus_gx ;;
+MasterSystem) sys=MasterSystem core=genesis_plus_gx ;;
+GameGear) sys=GameGear core=genesis_plus_gx ;;
+SG1000) sys=SG1000 core=genesis_plus_gx ;;
+PICO) sys=PICO core=genesis_plus_gx ;;
 VB) sys=VB core=mednafen_vb ;;
 PSX) sys=PSX core=pcsx_rearmed ;;
 *)   sys=NES core=mesen ;;

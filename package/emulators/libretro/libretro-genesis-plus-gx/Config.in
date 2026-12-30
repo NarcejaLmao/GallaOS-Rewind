@@ -1,0 +1,12 @@
+config BR2_PACKAGE_LIBRETRO_GENESIS_PLUS_GX
+	bool "libretro-genesis-plus-gx"
+	select BR2_PACKAGE_ZLIB
+	help
+	  Genesis Plus GX, a libretro emulator for Sega Mega Drive/Genesis,
+	  Sega/Mega CD, Master System/Mark III, Game Gear, SG-1000 and
+	  Sega Pico software.
+
+	  Note: upstream Genesis Plus GX is distributed under a
+	  non-commercial license. Review LICENSE.txt before redistribution.
+
+	  https://github.com/ekeeke/Genesis-Plus-GX

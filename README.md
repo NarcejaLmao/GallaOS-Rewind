@@ -1,31 +1,15 @@
 # GallaOS
 
-GallaOS is a minimal Buildroot-based Linux emulation custom firmware for retro
-emulation handhelds built on the ROCKNIX kernel and device trees.
+---
 
-## Architecture
+GallaOS is a minimal Buildroot-based Linux emulation custom firmware for retro emulation handhelds built on the ROCKNIX kernel and Device Trees. GallaOS is a community driven project that aims for the best Linux emulation experience possible on retro emulation handhelds while remaining customisable, feature filled and easy to use.
 
-Xenon UI is the frontend only: it renders the launcher, handles navigation,
-shows settings, and launches games. It does not build or supervise system
-services, own the early userspace init, or directly drive display/LED hardware.
+# Disclaimer
+This version of GallaOS is a WORK IN PROGRESS remake of GallaOS adding new supported devices meaning it is no where near ready for public use.
 
-System functionality is split into independent Buildroot packages:
-
-- `galla-audio`: system-wide volume-button daemon.
-- `galla-display`: boot splash and display/joystick-LED daemon. Xenon UI stores
-  preferences and sends screen-state requests; this daemon owns sysfs access.
-- `galla-power`: physical power-button daemon and suspend-to-RAM integration.
-
-The board rootfs overlay owns `/init`, BusyBox `inittab`, and board-specific
-runtime scripts. This means power, audio, and display services start and keep
-running independently of Xenon UI. Linux suspend-to-RAM freezes userspace,
-including emulators, and the power daemon resumes after a supported wake event.
-
-## Build
-
-Use the project build script and the `gallaos_rewind_miniloong_defconfig` target
-as described by the repository's build workflow.
+# Join the Discord!
+By joining our [Discord Server](https://discord.gg/PmQeRvpGa), you can help grow our community as well as chat with us, get support and much more.
 
 ## License
 
-GallaOS's own code is released under the MIT License.
+GallaOS's own code is released under the [MIT License](LICENSE).

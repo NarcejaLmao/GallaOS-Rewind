@@ -439,12 +439,19 @@ static void draw_main(float dt, Uint32 now)
 #define ART_BOX  (COVER * ART_SCALE)
 
 /* dir is also the system's short name on screen; rungame picks the core by it */
-static const struct { const char *dir, *name, *ext[5]; } SYSTEMS[] = {
+static const struct { const char *dir, *name, *ext[16]; } SYSTEMS[] = {
 	{ "NES", "Nintendo Entertainment System", { "nes", "unf", "unif", "zip" } },
 	{ "GB",  "Game Boy",                      { "gb", "gbc", "dmg", "zip" } },
 	{ "GBC", "Game Boy Color",                { "gbc", "gb", "zip" } },
 	{ "GBA", "Game Boy Advance",              { "gba", "zip" } },
 	{ "SNES", "Super Nintendo",               { "sfc", "smc", "swc", "fig", "zip" } },
+	{ "MegaDrive", "Sega Mega Drive / Genesis", { "mdx", "md", "smd", "gen", "bin" } },
+	/* Disc images are launched through playlists/cue sheets, not raw tracks. */
+	{ "SegaCD", "Sega CD / Mega-CD",           { "cue", "chd", "iso", "m3u", "bms" } },
+	{ "MasterSystem", "Sega Master System / Mark III", { "sms" } },
+	{ "GameGear", "Sega Game Gear",             { "gg" } },
+	{ "SG1000", "Sega SG-1000",                 { "sg" } },
+	{ "PICO", "Sega Pico",                      { "68k", "sgd" } },
 	{ "VB",  "Virtual Boy",                   { "vb", "vboy", "bin", "zip" } },
 	/* not .bin: a disc is listed once, by its .cue */
 	{ "PSX", "PlayStation",                   { "cue", "chd", "pbp", "m3u", "iso" } },
@@ -651,7 +658,7 @@ static int is_rom(const struct dirent *e)
 {
 	const char *dot = strrchr(e->d_name, '.');
 	if (e->d_name[0] == '.' || !dot) return 0;     /* also skips macOS "._" files */
-	for (int i = 0; i < 5 && SYSTEMS[sys].ext[i]; i++)
+	for (int i = 0; i < 16 && SYSTEMS[sys].ext[i]; i++)
 		if (!strcasecmp(dot + 1, SYSTEMS[sys].ext[i])) return 1;
 	return 0;
 }
