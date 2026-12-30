@@ -1,8 +1,9 @@
 #!/bin/sh
-# Enforce executable permissions on board service scripts in the target rootfs.
+# Ensure the kernel entrypoint and board service scripts are executable in the target rootfs.
 set -eu
 TARGET_DIR=${1:?Buildroot target directory is required}
 chmod 0755 \
+    "$TARGET_DIR/init" \
     "$TARGET_DIR/usr/sbin/galla-suspend" \
     "$TARGET_DIR/usr/sbin/galla-performance" \
     "$TARGET_DIR/usr/sbin/galla-setdatetime" \

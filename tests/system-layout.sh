@@ -23,9 +23,11 @@ sh -n "$ROOT/board/miniloong-pocket1/post-build.sh"
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/usr/sbin" "$T/usr/bin"
+: >"$T/init"
 for f in galla-suspend galla-performance galla-setdatetime; do : >"$T/usr/sbin/$f"; done
 for f in rungame volume mkshare bootlog savelogs; do : >"$T/usr/bin/$f"; done
 sh "$ROOT/board/miniloong-pocket1/post-build.sh" "$T"
+[ -x "$T/init" ]
 [ -x "$T/usr/sbin/galla-suspend" ]
 [ -x "$T/usr/sbin/galla-performance" ]
 [ -x "$T/usr/bin/rungame" ]
