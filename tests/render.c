@@ -205,7 +205,24 @@ int main(int argc, char **argv)
 			/* Customizability: the colour row only for single-colour modes */
 			leds_on = 1; handle(A_DOWN); handle(A_OK);
 			assert(group == G_CUSTOM && led_mode == M_RAINBOW);
-			handle(A_DOWN); assert(set_row == 0);
+			/* rainbow: brightness sits under the mode and dims every channel */
+			char leds[] = "/tmp/ledsXXXXXX", one[64], dim[80], val[8] = "";
+			assert(mkdtemp(leds));
+			snprintf(one, sizeof(one), "%s/awinic1", leds);
+			snprintf(dim, sizeof(dim), "%s/dim", one);
+			assert(!mkdir(one, 0700));
+			led_class = leds;
+			handle(A_DOWN); assert(set_row == 2);
+			handle(A_LEFT); assert(led_bright == 90 && !strcmp(led_sent, "flow"));
+			FILE *df = fopen(dim, "r");
+			assert(df && fgets(val, sizeof(val), df) && !strcmp(val, "34"));
+			fclose(df);
+			handle(A_RIGHT); assert(led_bright == 100);
+			df = fopen(dim, "r");
+			assert(df && fgets(val, sizeof(val), df) && !strcmp(val, "auto"));
+			fclose(df);
+			handle(A_UP); assert(set_row == 0);
+			unlink(dim); rmdir(one); rmdir(leds);
 			handle(A_RIGHT); handle(A_DOWN); handle(A_RIGHT);
 			assert(led_mode == M_SOLID && set_row == 1 && !strcmp(led_sent, "00ff00"));
 			handle(A_UP); handle(A_RIGHT); assert(led_mode == M_BLINK);

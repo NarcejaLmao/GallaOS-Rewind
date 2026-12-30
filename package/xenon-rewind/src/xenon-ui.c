@@ -1043,6 +1043,7 @@ static int volume_key(int a)
 /* The kernel's aw200xx driver takes a mode here; flow is a moving rainbow. */
 static const char *led_dev = "/sys/class/leds/awinic1/device/rgb_mode";
 static const char *led_file = "/userdata/leds";
+static const char *led_class = "/sys/class/leds"; /* one awinicN per channel */
 
 enum { G_GENERAL, G_CUSTOM, G_INFO, NGROUP };
 static const char *const GROUP_LABEL[NGROUP] = { "General", "Customizability", "Information" };
@@ -1060,7 +1061,8 @@ static const struct { const char *name; unsigned rgb; } LED_COLORS[] = {
 #define NLED ((int)(sizeof(LED_COLORS) / sizeof(*LED_COLORS)))
 static int led_mode, led_color;
 static int led_bright = 100;                   /* percent, in steps of 10 */
-static int set_row;                            /* in Customizability: 0 mode, 1 colour, 2 brightness */
+static int set_row;                            /* in Customizability: 0 mode, 1 colour, 2 brightness;
+                                                * rainbow has no colour row */
 static char led_sent[8];                       /* what the driver was last told */
 
 /* Information rows. To add one, add its name here and its case in info_value(). */
@@ -1072,6 +1074,37 @@ static const char *const INFO_LABEL[] = {
 #define INFO_SHOWN 7                           /* rows that fit above the footer */
 static int info_sel, info_top;                 /* highlighted row, first one shown */
 
+/* The driver runs the rainbow itself and ignores any colour we could scale, but
+ * it honours each channel's "dim" (0-63, or "auto"). A fixed dim is linear while
+ * auto follows the colour, so 42 and the square roughly match how the other
+ * modes look at the same percentage. 100% and other modes stay on auto. */
+static int led_dim_sent = -2;                  /* -1 auto, -2 not yet told */
+
+static void update_dim(void)
+{
+	int dim = -1;
+	if (led_mode == M_RAINBOW && led_bright < 100) {
+		dim = (42 * led_bright * led_bright + 5000) / 10000;
+		if (dim < 1) dim = 1;
+	}
+	if (dim == led_dim_sent) return;
+	DIR *d = opendir(led_class);
+	if (!d) return;
+	led_dim_sent = dim;
+	struct dirent *e;
+	while ((e = readdir(d))) {
+		if (strncmp(e->d_name, "awinic", 6)) continue;
+		char path[PATH_MAX];
+		snprintf(path, sizeof(path), "%s/%s/dim", led_class, e->d_name);
+		FILE *f = fopen(path, "w");
+		if (!f) continue;
+		if (dim < 0) fputs("auto", f);
+		else fprintf(f, "%d", dim);
+		fclose(f);
+	}
+	closedir(d);
+}
+
 /* Sends the driver what the LEDs should show at this moment. It only knows off,
  * flow (rainbow) and a steady rrggbb, so blinking and breathing are timed here:
  * call this often. */
@@ -1079,6 +1112,7 @@ static void update_leds(Uint32 now)
 {
 	char mode[32];
 	int level = 255;
+	update_dim();
 	if (led_mode == M_BLINK)                     /* a second on, a second off */
 		level = now / 1000 & 1 ? 0 : 255;
 	if (led_mode == M_BREATHE) {                 /* up and down over four seconds */
@@ -1167,8 +1201,9 @@ static void settings_key(int a)
 	}
 	if (group == G_CUSTOM) {
 		int d = a == A_RIGHT || a == A_OK ? 1 : a == A_LEFT ? -1 : 0;
-		if (a == A_UP && set_row > 0) set_row--;
-		if (a == A_DOWN && led_mode != M_RAINBOW && set_row < 2) set_row++;
+		int step = led_mode == M_RAINBOW ? 2 : 1;   /* skip the colour row */
+		if (a == A_UP && set_row > 0) set_row -= step;
+		if (a == A_DOWN && set_row < 2) set_row += step;
 		if (!d) return;
 		if (set_row == 1) led_color = (led_color + NLED + d) % NLED;
 		else if (set_row == 2) led_bright = (led_bright / 10 - 1 + 10 + d) % 10 * 10 + 10;
@@ -1290,12 +1325,11 @@ static void draw_page(void)
 			text("Could not reach the joystick LEDs", 1, K_REDL, LW / 2, 110, T_C, 255);
 	} else if (group == G_CUSTOM) {
 		setting_row(0, "Joystick LED mode", MODE_LABEL[led_mode], set_row == 0);
-		if (led_mode != M_RAINBOW) {
-			char pct[8];
-			snprintf(pct, sizeof(pct), "%d%%", led_bright);
-			setting_row(1, "Color", LED_COLORS[led_color].name, set_row == 1);
-			setting_row(2, "Brightness", pct, set_row == 2);
-		}
+		int colored = led_mode != M_RAINBOW;
+		char pct[8];
+		snprintf(pct, sizeof(pct), "%d%%", led_bright);
+		if (colored) setting_row(1, "Color", LED_COLORS[led_color].name, set_row == 1);
+		setting_row(colored ? 2 : 1, "Brightness", pct, set_row == 2);
 		if (!leds_on)
 			text("Joystick LEDs are turned off in General", 1, K_DIM, LW / 2, 130, T_C, 255);
 		else if (led_failed)
