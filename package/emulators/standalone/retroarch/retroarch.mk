@@ -43,9 +43,10 @@ RETROARCH_CONF_OPTS = --enable-alsa \
 	--disable-microphone \
 	--enable-rgui
 
-# RetroArch has its own configure script, not autoconf.
+# RetroArch has its own configure script, not autoconf. The -O3 comes after
+# Buildroot's -O2 and so wins: our video driver scales every frame on the CPU.
 define RETROARCH_CONFIGURE_CMDS
-	(cd $(@D) && $(TARGET_CONFIGURE_OPTS) CROSS_COMPILE="$(TARGET_CROSS)" \
+	(cd $(@D) && $(TARGET_CONFIGURE_OPTS) CFLAGS="$(TARGET_CFLAGS) -O3" CROSS_COMPILE="$(TARGET_CROSS)" \
 		PKG_CONF_PATH="$(PKG_CONFIG_HOST_BINARY)" \
 		./configure --host=$(GNU_TARGET_NAME) --prefix=/usr $(RETROARCH_CONF_OPTS))
 endef
