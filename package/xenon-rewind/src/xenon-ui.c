@@ -955,7 +955,7 @@ static int code_to_action(int code)
 	case BTN_EAST:  case BTN_START: case KEY_ENTER: return A_OK;      /* A */
 	case BTN_SOUTH: case KEY_ESC:   return A_BACK;                    /* B */
 	case BTN_WEST:  return A_FAV;                                     /* Y */
-	case KEY_POWER: return A_POWER;
+	case KEY_POWER: return A_NONE; /* owned by the system galla-powerd service */
 	case KEY_VOLUMEUP:   return A_VOLUP;
 	case KEY_VOLUMEDOWN: return A_VOLDOWN;
 	default: return A_NONE;
@@ -1061,10 +1061,10 @@ static void set_screen(int want)
 		if (e->d_name[0] != '.')
 			snprintf(dir, sizeof(dir), "/sys/class/backlight/%s", e->d_name);
 	if (d) closedir(d);
-	if (!*dir) { screen_state = want; return; }
+	if (!*dir) return;
 	snprintf(p, sizeof(p), "%s/brightness", dir);
 	if (screen_state == 0 && !read_file(p, v, sizeof(v)) && atoi(v) > 0) saved = atoi(v);
-	if (saved <= 0) { screen_state = want; return; }
+	if (saved <= 0) return;
 	int level = want == 0 ? saved : want == 1 ? saved / 4 + 1 : 0;
 	snprintf(v, sizeof(v), "%d", level);
 	write_str(p, v);
@@ -1172,97 +1172,6 @@ static void update_leds(Uint32 now)
 }
 
 /* The file holds: on, mode, colour, brightness. Older ones hold fewer. */
-/* Suspend the whole SoC through the kernel's system-sleep path.  This freezes
- * every userspace process (including an emulator), suspends device drivers,
- * and lets the platform enter its low-power state.  Only input devices that
- * advertise KEY_POWER are armed as wake sources. */
-static int power_key_wakeup_sources(void)
-{
-	int enabled = 0;
-	for (int i = 0; i < MAXIN; i++) {
-		char path[PATH_MAX];
-		unsigned long keys[(KEY_MAX + 8 * sizeof(unsigned long)) /
-			(8 * sizeof(unsigned long))] = { 0 };
-		if (in_fd[i] < 0) continue;
-		if (ioctl(in_fd[i], EVIOCGBIT(EV_KEY, sizeof(keys)), keys) < 0) continue;
-		if (!(keys[KEY_POWER / (8 * sizeof(unsigned long))] &
-			(1UL << (KEY_POWER % (8 * sizeof(unsigned long)))))) continue;
-		/* The input class device is normally one level below the physical
-		 * device that owns power/wakeup; try that first, then the class node. */
-		const char *suffix[] = { "/device/device/power/wakeup", "/device/power/wakeup" };
-		int armed = 0;
-		for (int j = 0; j < 2 && !armed; j++) {
-			snprintf(path, sizeof(path), "/sys/class/input/event%d%s", i, suffix[j]);
-			FILE *f = fopen(path, "w");
-			if (!f) continue;
-			int wrote = fputs("enabled", f) >= 0;
-			int closed = fclose(f) == 0;
-			armed = wrote && closed;
-		}
-		if (armed) enabled++;
-		else fprintf(stderr, "xenon-ui: could not enable power-key wakeup for event%d: %s\n",
-			i, strerror(errno));
-	}
-	return enabled;
-}
-
-static void drain_input_events(void)
-{
-	struct input_event ev;
-	for (int i = 0; i < MAXIN; i++) {
-		stick_dir[i] = stick_y[i] = 0;
-		if (in_fd[i] >= 0)
-			while (read(in_fd[i], &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) ;
-	}
-	nav_held_action = A_NONE;
-	nav_key_fd = nav_key_code = -1;
-}
-
-static int suspend_device(void)
-{
-	char state[64];
-	if (read_file("/sys/power/state", state, sizeof(state)) || !strstr(state, "mem")) {
-		fprintf(stderr, "xenon-ui: kernel does not advertise suspend-to-RAM (/sys/power/state)\n");
-		return -1;
-	}
-
-	scan_input();
-	int wake_sources = power_key_wakeup_sources();
-	if (!wake_sources)
-		fprintf(stderr, "xenon-ui: warning: no KEY_POWER wake source could be enabled; resume may require another wake source\n");
-
-	/* Stop light and LED output before asking the kernel to suspend all
-	 * processes and devices. The emulator is deliberately not killed: the
-	 * kernel freezes it and restores the exact process state on resume. */
-	set_screen(2);
-	update_leds(SDL_GetTicks());
-	sync();
-	drain_input_events();
-	int fd = open("/sys/power/state", O_WRONLY | O_CLOEXEC);
-	if (fd < 0) {
-		fprintf(stderr, "xenon-ui: cannot open /sys/power/state: %s\n", strerror(errno));
-		set_screen(0);
-		update_leds(SDL_GetTicks());
-		return -1;
-	}
-	ssize_t n = write(fd, "mem", 3);
-	int saved_errno = n < 0 ? errno : EIO;
-	close(fd);
-	if (n != 3) {
-		fprintf(stderr, "xenon-ui: suspend-to-RAM failed: %s\n", strerror(saved_errno));
-		set_screen(0);
-		update_leds(SDL_GetTicks());
-		return -1;
-	}
-
-	/* Execution continues here only after the kernel has resumed the device. */
-	drain_input_events();              /* discard the key event that woke us */
-	set_screen(0);
-	update_leds(SDL_GetTicks());       /* restore configured LED mode */
-	fprintf(stderr, "xenon-ui: resumed from suspend-to-RAM\n");
-	return 0;
-}
-
 static void load_leds(void)
 {
 	int on = 1, mode = M_RAINBOW, color = 0, bright = 100;
@@ -1597,10 +1506,9 @@ static int handle(int a)
 	if (volume_key(a)) return 0;
 	if (confirm >= 0) {
 		if (a == A_OK) return 1;
-		if (a == A_BACK || a == A_POWER) confirm = -1;
+		if (a == A_BACK) confirm = -1;
 		return 0;
 	}
-	if (a == A_POWER) { confirm = sel = E_POWEROFF; return 0; }
 	if (saved_page() || (page == E_GAMES && in_list)) {
 		if (a == A_UP)    move_rom(-1, 1);
 		if (a == A_DOWN)  move_rom(1, 1);
@@ -1718,11 +1626,8 @@ static int run_game(void)
 			signal_game("-KILL");          /* it is stuck */
 			forced = 2;
 		}
-		/* Buttons belong to the game and are otherwise dropped here. The
-		 * physical power key is still handled so games suspend in place. */
-		int input_action;
-		while ((input_action = poll_input()))
-			if (input_action == A_POWER) suspend_device();
+		/* buttons belong to the game and are dropped here */
+		while (poll_input()) ;
 		update_leds(SDL_GetTicks());   /* blinking carries on in games */
 		SDL_Delay(50);
 	}
@@ -1779,11 +1684,6 @@ int main(void)
 		if (now >= rescan) { scan_input(); rescan = now + 2000; }
 		while ((a = poll_input())) {
 			pressed = now;
-			if (a == A_POWER) {
-				suspend_device();
-				pressed = now = SDL_GetTicks();
-				continue;
-			}
 			if (screen_state == 2) { set_screen(0); continue; }  /* only wakes */
 			if (screen_state) set_screen(0);
 			if (handle(a)) {

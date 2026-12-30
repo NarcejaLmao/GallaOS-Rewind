@@ -277,7 +277,8 @@ int main(int argc, char **argv)
 	assert(!handle(A_BACK) && confirm == -1);
 	handle(A_RIGHT); assert(sel == E_POWEROFF);
 	handle(A_RIGHT); assert(sel == E_GAMES);
-	handle(A_POWER); assert(confirm == E_POWEROFF);
+	handle(A_POWER); assert(confirm == -1); /* power is handled by galla-powerd */
+	assert(code_to_action(KEY_POWER) == A_NONE);
 	assert(code_to_action(0x131) == A_OK && code_to_action(0x130) == A_BACK);
 	puts("ok");
 	return 0;
