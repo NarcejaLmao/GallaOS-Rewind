@@ -191,6 +191,18 @@ int main(int argc, char **argv)
 			handle(A_DOWN); assert(!run_game());
 			assert(rom_sel == 0 && nroms == 2 && !strcmp(roms[1]->d_name, "another.NES"));
 			handle(A_BACK); sel = E_HISTORY; handle(A_RIGHT);
+			/* Applications: opens, is empty, B goes back */
+			assert(sel == E_APPS && !handle(A_OK) && page == E_APPS);
+			draw_frame(1 / 30.f, 2.f, 2000);
+			present(); dump("/tmp/apps.ppm", fb, W, H);
+			handle(A_OK); assert(page == E_APPS && !launch);
+			handle(A_BACK); assert(page == -1);
+			draw_frame(1 / 30.f, 2.f, 2000);
+			present(); dump("/tmp/main.ppm", fb, W, H);
+			/* up and down switch between the two rows */
+			sel = E_APPS; handle(A_DOWN); assert(sel == E_POWEROFF);
+			handle(A_UP); assert(sel == E_HISTORY);
+			sel = E_APPS; handle(A_RIGHT);
 			assert(!handle(A_OK) && page == E_SETTINGS);
 			/* General > joystick LEDs: applied and remembered */
 			char dev[] = "/tmp/ledXXXXXX", conf[] = "/tmp/ledcfgXXXXXX", got[8] = "";

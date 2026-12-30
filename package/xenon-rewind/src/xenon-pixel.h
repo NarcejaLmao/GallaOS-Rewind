@@ -123,7 +123,7 @@ static const unsigned char px_font[PXF_NGLYPH][PXF_H] = {
 };
 
 enum { ICON_EXPLORE, ICON_STAR, ICON_HISTORY, ICON_APPS,
-       ICON_INFO, ICON_GEAR, ICON_REBOOT, ICON_POWER, ICON_COUNT };
+       ICON_INFO, ICON_GEAR, ICON_REBOOT, ICON_POWER, ICON_WINDOW, ICON_COUNT };
 
 /* 16x16, 2 bits per pixel, row-major, leftmost pixel in the top bits:
  * 0 clear, 1 white, 2 shade, 3 dark outline/detail */
@@ -176,6 +176,11 @@ static const unsigned int px_icon[ICON_COUNT][16] = {
 		0xd5ceb357, 0xe5c3c35b, 0x35c0035c, 0x35c0035c,
 		0x397ffd6c, 0x0e5555b0, 0x03a96ac0, 0x00febf00,
 	},
+	{ /* window */
+		0x00000000, 0x15555554, 0x1fffff74, 0x15555554,
+		0x1aaaaaa4, 0x195a56a4, 0x195a56a4, 0x195a56a4,
+		0x1aaaaaa4, 0x195a56a4, 0x195a56a4, 0x195a56a4,
+		0x1aaaaaa4, 0x15555554, 0x00000000, 0x00000000 },
 };
 
 #endif

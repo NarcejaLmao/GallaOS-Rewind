@@ -439,12 +439,13 @@ static void draw_footer(const Hint *h, int n)
 
 /* ------------------------------------------------------------ main menu */
 
-enum { E_GAMES, E_FAVS, E_HISTORY, E_SETTINGS, E_RESTART, E_POWEROFF, NENTRY };
-static const char *const MAIN_LABEL[NENTRY] = { "Games", "Favorites", "History", "Settings", "Restart", "Power Off" };
+enum { E_GAMES, E_FAVS, E_HISTORY, E_APPS, E_SETTINGS, E_RESTART, E_POWEROFF, NENTRY };
+static const char *const MAIN_LABEL[NENTRY] = { "Games", "Favorites", "History", "Applications", "Settings", "Restart", "Power Off" };
 static const char *const MAIN_DESC[NENTRY] = { "Your games", "Games you starred", "Recently played",
+					       "Your applications",
 					       "Device settings", "Restart the device",
 					       "Power the device off" };
-static const int MAIN_ICON[NENTRY] = { ICON_APPS, ICON_STAR, ICON_HISTORY, ICON_GEAR, ICON_REBOOT, ICON_POWER };
+static const int MAIN_ICON[NENTRY] = { ICON_APPS, ICON_STAR, ICON_HISTORY, ICON_WINDOW, ICON_GEAR, ICON_REBOOT, ICON_POWER };
 
 static int sel, confirm = -1;                  /* confirm: entry awaiting a yes/no, or -1 */
 static float main_zoom[NENTRY];
@@ -452,7 +453,7 @@ static int page = -1;                          /* open submenu, or -1 for the ma
 
 #define TILE    44
 #define TGAP    6
-#define COLS    3                              /* two rows of three */
+#define COLS    4                              /* four, then three centred below */
 #define GRID_W  (COLS * TILE + (COLS - 1) * TGAP)
 #define GRID_X  ((LW - GRID_W) / 2)
 #define GRID_Y  40
@@ -467,7 +468,7 @@ static void draw_main(float dt, Uint32 now)
 			float target = i == sel ? 1.f : 0.f;
 			main_zoom[i] += (target - main_zoom[i]) * (1.f - expf(-dt * 16.f));
 			int lift = (int)(main_zoom[i] * 3.f + 0.5f);
-			int x = GRID_X + i % COLS * (TILE + TGAP);
+			int x = GRID_X + i % COLS * (TILE + TGAP) + i / COLS * (TILE + TGAP) / 2;
 			int y = GRID_Y + i / COLS * (TILE + TGAP) - lift;
 			if (i == sel) {
 				pshadow(x, y, TILE, TILE, 150);
@@ -865,6 +866,12 @@ static void draw_games(void)
 		text("Could not start that game", 1, K_REDL, LW / 2, FOOT_Y - 17, T_C, 255);
 }
 
+static void draw_apps(void)
+{
+	text(MAIN_LABEL[E_APPS], 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
+	text("No applications yet", 1, K_DIM, LW / 2, 100, T_C, 255);
+}
+
 static void draw_page(void);
 static int info_open(void);
 
@@ -900,6 +907,9 @@ static void draw_frame(float dt, float t, Uint32 now)
 					      { "Y", find_saved(&favs, key) >= 0 ? "Unfavorite" : "Favorite" } };
 			draw_footer(open, 3);
 		}
+	} else if (page == E_APPS) {
+		draw_apps();
+		draw_footer(back, 1);
 	} else if (page >= 0) {
 		static const Hint set[] = { { "A", "Select" }, { "B", "Back" } };
 		draw_page();
@@ -1394,11 +1404,13 @@ static int handle(int a)
 	}
 	if (a == A_LEFT)  sel = (sel + NENTRY - 1) % NENTRY;
 	if (a == A_RIGHT) sel = (sel + 1) % NENTRY;
-	if (a == A_UP || a == A_DOWN) sel = (sel + COLS) % NENTRY;   /* other row */
+	if (a == A_UP || a == A_DOWN)                  /* other row; it is one shorter */
+		sel = sel >= COLS ? sel - COLS : COLS + clampi(sel, 0, NENTRY - COLS - 1);
 	if (a == A_OK) {
 		if (sel == E_RESTART || sel == E_POWEROFF) { confirm = sel; return 0; }
 		page = sel;
 		if (page == E_SETTINGS) { group = -1; group_sel = 0; return 0; }
+		if (page == E_APPS) return 0;
 		rom_top = launch_failed = 0;
 		if (page == E_GAMES) {
 			load_saved(&favs);
