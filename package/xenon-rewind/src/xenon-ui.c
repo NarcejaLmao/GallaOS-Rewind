@@ -1051,7 +1051,7 @@ enum { G_GENERAL, G_CUSTOM, G_INFO, NGROUP };
 static const char *const GROUP_LABEL[NGROUP] = {
     "General Settings", "Customizability", "Information"
 };
-#define INFO_SHOWN 5
+#define INFO_SHOWN 7
 static const char *const INFO_LABEL[] = {
     "Device", "Kernel", "Buildroot", "Processor", "Memory",
     "Temperature", "Display", "GallaOS", "Build ID"
@@ -1334,9 +1334,16 @@ static void settings_key(int a)
 }
 
 /* a row as in the system list: a name in the middle, or a name and its value */
-static void setting_row(int i, const char *label, const char *value, int selected)
+static void setting_row(int i, int count, const char *label, const char *value, int selected)
 {
-	int y = 52 + i * 22;
+	/* Spread each screen's rows through the available panel height.  The old
+	 * fixed 22px pitch left a large unused block above the footer on short
+	 * settings pages and showed too few Information rows. */
+	const int first_y = 52;
+	const int row_h = 18;
+	const int last_y = FOOT_Y - 8 - row_h;
+	int pitch = count > 1 ? (last_y - first_y) / (count - 1) : 22;
+	int y = first_y + i * pitch;
 	Col c = selected ? K_WHITE : K_DIM;
 	pbox(MARGIN, y, LW - 2 * MARGIN, 18, selected ? K_RED : K_PANEL, selected ? K_WHITE : K_REDM);
 	if (!value) { text(label, 1, c, LW / 2, y + 5, T_C, 255); return; }
@@ -1420,14 +1427,16 @@ static const char *info_value(int i)
 
 static void draw_info(void)
 {
-	for (int i = 0; i < INFO_SHOWN && info_top + i < NINFO; i++) {
+	int shown = NINFO - info_top;
+	if (shown > INFO_SHOWN) shown = INFO_SHOWN;
+	for (int i = 0; i < shown; i++) {
 		int row = info_top + i;
-		setting_row(i, INFO_LABEL[row], info_value(row), row == info_sel);
+		setting_row(i, shown, INFO_LABEL[row], info_value(row), row == info_sel);
 	}
 	if (NINFO > INFO_SHOWN) {                    /* scroll bar in the right margin */
-		int h = INFO_SHOWN * 22 - 4;
+		int h = FOOT_Y - 52 - 8;
 		rect(LW - 5, 52, 2, h, K_REDM);
-		rect(LW - 5, 52 + h * info_top / NINFO, 2, h * INFO_SHOWN / NINFO, K_WHITE);
+		rect(LW - 5, 52 + h * info_top / NINFO, 2, h * shown / NINFO, K_WHITE);
 	}
 }
 
@@ -1439,32 +1448,32 @@ static void draw_page(void)
 			    group == G_INFO ? "Information" : MAIN_LABEL[page];
 	text(title, 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
 	if (group < 0) {
-		for (int i = 0; i < NGROUP; i++) setting_row(i, GROUP_LABEL[i], NULL, i == group_sel);
+		for (int i = 0; i < NGROUP; i++) setting_row(i, NGROUP, GROUP_LABEL[i], NULL, i == group_sel);
 	} else if (tz_open) {
-		for (int i = 0; i < INFO_SHOWN && tz_top + i < tz_count; i++) {
+		int shown = tz_count - tz_top;
+		if (shown > INFO_SHOWN) shown = INFO_SHOWN;
+		for (int i = 0; i < shown; i++) {
 			int row = tz_top + i;
-			setting_row(i, tz_label(tz_list[row]), strcmp(tz_list[row], tz_name) ? "" : "Current",
+			setting_row(i, shown, tz_label(tz_list[row]), strcmp(tz_list[row], tz_name) ? "" : "Current",
 				    row == tz_sel);
 		}
 	} else if (group == G_GENERAL) {
 		char date_label[32], time_label[24];
 		current_date_label(date_label, sizeof(date_label));
 		current_time_label(time_label, sizeof(time_label));
-		setting_row(0, "Time zone", tz_label(tz_name), set_row == 0);
-		setting_row(1, "Enable Joystick LEDs", leds_on ? "On" : "Off", set_row == 1);
-		setting_row(2, "Display idle dim", timeout_labels[timeout_index(dim_timeout)], set_row == 2);
-		setting_row(3, "Auto suspend", timeout_labels[timeout_index(suspend_timeout)], set_row == 3);
-		setting_row(4, "Date", date_label, set_row == 4);
-		setting_row(5, "Time", time_label, set_row == 5);
-		if (set_row == 4 || set_row == 5)
-			text("LEFT/RIGHT: adjust", 1, K_DIM, LW / 2, 151, T_C, 255);
+		setting_row(0, 6, "Time zone", tz_label(tz_name), set_row == 0);
+		setting_row(1, 6, "Enable Joystick LEDs", leds_on ? "On" : "Off", set_row == 1);
+		setting_row(2, 6, "Display idle dim", timeout_labels[timeout_index(dim_timeout)], set_row == 2);
+		setting_row(3, 6, "Auto suspend", timeout_labels[timeout_index(suspend_timeout)], set_row == 3);
+		setting_row(4, 6, "Date", date_label, set_row == 4);
+		setting_row(5, 6, "Time", time_label, set_row == 5);
 	} else if (group == G_CUSTOM) {
-		setting_row(0, "Joystick LED mode", MODE_LABEL[led_mode], set_row == 0);
+		setting_row(0, led_mode == M_RAINBOW ? 2 : 3, "Joystick LED mode", MODE_LABEL[led_mode], set_row == 0);
 		int colored = led_mode != M_RAINBOW;
 		char pct[8];
 		snprintf(pct, sizeof(pct), "%d%%", led_bright);
-		if (colored) setting_row(1, "Color", LED_COLORS[led_color].name, set_row == 1);
-		setting_row(colored ? 2 : 1, "Brightness", pct, set_row == 2);
+		if (colored) setting_row(1, 3, "Color", LED_COLORS[led_color].name, set_row == 1);
+		setting_row(colored ? 2 : 1, colored ? 3 : 2, "Brightness", pct, set_row == 2);
 		if (!leds_on)
 			text("Joystick LEDs are turned off in General", 1, K_DIM, LW / 2, 130, T_C, 255);
 	} else
