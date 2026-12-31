@@ -27,6 +27,7 @@ Amiga) sys=Amiga core=puae ;;
 MSX) sys=MSX core=bluemsx ;;
 MSX2) sys=MSX2 core=bluemsx ;;
 ColecoVision) sys=ColecoVision core=bluemsx ;;
+NeoGeo) sys=NeoGeo core=fbneo_neogeo ;;
 VB) sys=VB core=mednafen_vb ;;
 PSX) sys=PSX core=pcsx_rearmed ;;
 *)   sys=NES core=mesen ;;

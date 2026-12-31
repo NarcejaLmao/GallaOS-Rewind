@@ -5,9 +5,9 @@ cd "$(dirname "$0")"
 out=$(mktemp -d)
 gcc -std=gnu11 -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function render.c \
 	-o "$out/render" $(sdl2-config --cflags --libs) -lm
-mkdir -p "$out/roms/NES" "$out/roms/GB" "$out/roms/GBC" "$out/roms/GBA" "$out/roms/SNES" "$out/roms/MegaDrive" "$out/roms/SegaCD" "$out/roms/MasterSystem" "$out/roms/GameGear" "$out/roms/SG1000" "$out/roms/PICO" "$out/roms/VB" "$out/roms/PSX" "$out/roms/ColecoVision"
+mkdir -p "$out/roms/NES" "$out/roms/GB" "$out/roms/GBC" "$out/roms/GBA" "$out/roms/SNES" "$out/roms/MegaDrive" "$out/roms/SegaCD" "$out/roms/MasterSystem" "$out/roms/GameGear" "$out/roms/SG1000" "$out/roms/PICO" "$out/roms/VB" "$out/roms/PSX" "$out/roms/ColecoVision" "$out/roms/NeoGeo"
 touch "$out/roms/NES/Test Game (USA).nes" "$out/roms/NES/another.NES" "$out/roms/NES/._junk.nes" "$out/roms/NES/notes.txt"
-touch "$out/roms/GB/Mono.gb" "$out/roms/GB/Dual.GBC" "$out/roms/GB/wrong.nes" "$out/roms/GBC/Color.gbc" "$out/roms/GBA/Advance.gba" "$out/roms/GBA/wrong.gb" "$out/roms/SNES/Super.sfc" "$out/roms/SNES/wrong.nes" "$out/roms/VB/Red.vb" "$out/roms/VB/wrong.gba" "$out/roms/PSX/Disc.cue" "$out/roms/PSX/Disc.bin" "$out/roms/MegaDrive/Sonic.md" "$out/roms/SegaCD/Sonic.cue" "$out/roms/MasterSystem/Alex.sms" "$out/roms/GameGear/Sonic.gg" "$out/roms/SG1000/Game.sg" "$out/roms/PICO/Story.68k" "$out/roms/ColecoVision/Game.col"
+touch "$out/roms/GB/Mono.gb" "$out/roms/GB/Dual.GBC" "$out/roms/GB/wrong.nes" "$out/roms/GBC/Color.gbc" "$out/roms/GBA/Advance.gba" "$out/roms/GBA/wrong.gb" "$out/roms/SNES/Super.sfc" "$out/roms/SNES/wrong.nes" "$out/roms/VB/Red.vb" "$out/roms/VB/wrong.gba" "$out/roms/PSX/Disc.cue" "$out/roms/PSX/Disc.bin" "$out/roms/MegaDrive/Sonic.md" "$out/roms/SegaCD/Sonic.cue" "$out/roms/MasterSystem/Alex.sms" "$out/roms/GameGear/Sonic.gg" "$out/roms/SG1000/Game.sg" "$out/roms/PICO/Story.68k" "$out/roms/ColecoVision/Game.col" "$out/roms/NeoGeo/mslug.zip" "$out/roms/NeoGeo/neogeo.zip"
 # not executable, like rungame in the repository
 echo 'exit 0' > "$out/ok.sh"
 echo 'exit 1' > "$out/fail.sh"
@@ -48,6 +48,7 @@ run_test "system-layout" "./system-layout.sh"
 run_test "genesis-plus-gx" "./genesis-plus-gx.sh"
 run_test "picodrive-32x" "./picodrive-32x.sh"
 run_test "bluemsx-msx" "./bluemsx-msx.sh"
+run_test "fbneo-neogeo" "./fbneo-neogeo.sh"
 run_test "vice-c64" "./vice-c64.sh"
 run_test "puae-amiga" "./puae-amiga.sh"
 run_test "power-timeouts" "./power-timeouts.sh"

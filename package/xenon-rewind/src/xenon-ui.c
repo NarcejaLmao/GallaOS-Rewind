@@ -520,6 +520,7 @@ static const struct { const char *dir, *name, *ext[16]; } SYSTEMS[] = {
 	{ "MSX", "Microsoft MSX",                  { "rom", "ri", "mx1", "mx2", "dsk", "cas", "m3u" } },
 	{ "MSX2", "Microsoft MSX2",               { "rom", "ri", "mx2", "dsk", "cas", "m3u" } },
 	{ "ColecoVision", "ColecoVision",          { "col", "rom" } },
+	{ "NeoGeo", "SNK Neo Geo",                { "zip", "7z" } },
 	{ "VB",  "Virtual Boy",                   { "vb", "vboy", "bin", "zip" } },
 	/* not .bin: a disc is listed once, by its .cue */
 	{ "PSX", "PlayStation",                   { "cue", "chd", "pbp", "m3u", "iso" } },
@@ -728,6 +729,8 @@ static int is_rom(const struct dirent *e)
 {
 	const char *dot = strrchr(e->d_name, '.');
 	if (e->d_name[0] == '.' || !dot) return 0;     /* also skips macOS "._" files */
+	/* the BIOS may sit beside the games, but is not one */
+	if (!strcmp(SYSTEMS[sys].dir, "NeoGeo") && !strcasecmp(e->d_name, "neogeo.zip")) return 0;
 	for (int i = 0; i < 16 && SYSTEMS[sys].ext[i]; i++)
 		if (!strcasecmp(dot + 1, SYSTEMS[sys].ext[i])) return 1;
 	return 0;
