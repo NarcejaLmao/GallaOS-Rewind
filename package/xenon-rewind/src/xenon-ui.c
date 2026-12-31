@@ -516,6 +516,7 @@ static const struct { const char *dir, *name, *ext[16]; } SYSTEMS[] = {
 	{ "PICO", "Sega Pico",                      { "68k", "sgd" } },
 	{ "C64", "Commodore 64",                   { "d64", "d71", "d81", "g64", "t64", "tap", "prg", "crt", "m3u", "zip" } },
 	{ "C128", "Commodore 128",                 { "d64", "d71", "d81", "g64", "t64", "tap", "prg", "crt", "m3u", "zip" } },
+	{ "Amiga", "Commodore Amiga",              { "adf", "adz", "dms", "fdi", "hdf", "hdz", "lha", "cue", "chd", "iso", "m3u", "zip" } },
 	{ "MSX", "Microsoft MSX",                  { "rom", "ri", "mx1", "mx2", "dsk", "cas", "m3u" } },
 	{ "MSX2", "Microsoft MSX2",               { "rom", "ri", "mx2", "dsk", "cas", "m3u" } },
 	{ "VB",  "Virtual Boy",                   { "vb", "vboy", "bin", "zip" } },

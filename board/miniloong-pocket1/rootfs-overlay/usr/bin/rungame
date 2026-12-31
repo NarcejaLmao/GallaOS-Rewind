@@ -23,6 +23,7 @@ SG1000) sys=SG1000 core=genesis_plus_gx ;;
 PICO) sys=PICO core=genesis_plus_gx ;;
 C64) sys=C64 core=vice_x64 ;;
 C128) sys=C128 core=vice_x128 ;;
+Amiga) sys=Amiga core=puae ;;
 MSX) sys=MSX core=bluemsx ;;
 MSX2) sys=MSX2 core=bluemsx ;;
 VB) sys=VB core=mednafen_vb ;;
@@ -50,6 +51,15 @@ if [ "$sys" = VB ]; then
 		sed 's/^input_player1_analog_dpad_mode = .*/input_player1_analog_dpad_mode = "0"/
 			s/^input_player1_l_\([xy]\)_/input_player1_r_\1_/' "$defaults" >"$cfg.tmp" &&
 			mv "$cfg.tmp" "$cfg"
+	}
+fi
+# On the Amiga the d-pad is the joystick and the stick is the mouse, so the stick
+# must not press the d-pad as well. It has its own settings file, like VB.
+if [ "$sys" = Amiga ]; then
+	cfg=$ud/retroarch/retroarch-amiga.cfg
+	[ -s "$cfg" ] || {
+		sed 's/^input_player1_analog_dpad_mode = .*/input_player1_analog_dpad_mode = "0"/' \
+			"$defaults" >"$cfg.tmp" && mv "$cfg.tmp" "$cfg"
 	}
 fi
 # PlayStation has its own settings file too, so it starts with L2 and R2 bound

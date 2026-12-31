@@ -82,7 +82,7 @@ flash; run; formatted "exfat "
 [ "$(start)" = $share ] && [ "$(cat "$T/fs.$share")" = exfat ]
 grep -q "bind $MNT/Galla $USERDATA" "$T/mounts"
 [ -d "$MNT/Galla" ]
-for sys in NES GB GBC GBA SNES MegaDrive Sega32X SegaCD MasterSystem GameGear SG1000 PICO C64 C128 MSX MSX2 VB PSX; do
+for sys in NES GB GBC GBA SNES MegaDrive Sega32X SegaCD MasterSystem GameGear SG1000 PICO C64 C128 Amiga MSX MSX2 VB PSX; do
 	[ -d "$MNT/Roms/$sys" ]
 	[ -d "$MNT/Artwork/$sys" ]
 	[ -d "$MNT/Saves/$sys" ]

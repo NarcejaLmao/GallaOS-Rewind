@@ -1,0 +1,12 @@
+config BR2_PACKAGE_LIBRETRO_PUAE
+	bool "libretro-puae"
+	depends on BR2_aarch64
+	help
+	  PUAE libretro core for the Commodore Amiga (A500 to A4000,
+	  CDTV and CD32).
+
+	  It has a built-in AROS replacement for Kickstart. Many games
+	  need the original Kickstart ROMs, which the user supplies in
+	  the BIOS folder.
+
+	  https://github.com/libretro/libretro-uae
