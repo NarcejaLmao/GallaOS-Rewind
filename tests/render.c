@@ -130,7 +130,7 @@ int main(int argc, char **argv)
 			dump(argv[3], fb, W, H);
 			handle(A_BACK); assert(!in_list && page == E_GAMES);
 			/* Every supported system is discovered by its directory, not a hard-coded index. */
-			static const char *expected[] = { "GB", "GBC", "GBA", "SNES", "MegaDrive", "SegaCD", "MasterSystem", "GameGear", "SG1000", "PICO", "VB", "PSX" };
+			static const char *expected[] = { "GB", "GBC", "GBA", "SNES", "MegaDrive", "SegaCD", "MasterSystem", "GameGear", "SG1000", "PICO", "ColecoVision", "VB", "PSX" };
 			assert(sys == 0 && nroms == 2);
 			for (size_t k = 0; k < sizeof(expected) / sizeof(expected[0]); k++) {
 				int index = -1;

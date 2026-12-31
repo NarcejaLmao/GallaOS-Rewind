@@ -25,6 +25,16 @@ grep -q '^MSX) sys=MSX core=bluemsx ;;$' "$RUN"
 grep -q 'Machines Databases' "$RUN"
 grep -q '{ "MSX2"' "$UI"
 grep -q '^MSX2) sys=MSX2 core=bluemsx ;;$' "$RUN"
-grep -q 'bluemsx_msxtype = "MSX2"' "$RUN"
+grep -q '{ "ColecoVision", "ColecoVision", *{ "col", "rom" } }' "$UI"
+grep -q '^ColecoVision) sys=ColecoVision core=bluemsx ;;$' "$RUN"
+
+# Run the launcher with a stand-in RetroArch: each folder gets its machine.
+T=$(mktemp -d)
+for sys in MSX2 ColecoVision; do
+	USERDATA="$T/ud" SHARE="$T/share" DEFAULTS=/dev/null RETROARCH=true SAVELOGS=/dev/null \
+		MOUNTS=/dev/null sh "$RUN" "$T/share/Roms/$sys/Game.rom"
+	grep -qx "bluemsx_msxtype = \"$sys\"" "$T/ud/retroarch/config/blueMSX/$sys.opt"
+done
+rm -rf "$T"
 sh -n "$RUN"
-echo 'blueMSX Microsoft MSX integration: OK'
+echo 'blueMSX MSX and ColecoVision integration: OK'

@@ -519,6 +519,7 @@ static const struct { const char *dir, *name, *ext[16]; } SYSTEMS[] = {
 	{ "Amiga", "Commodore Amiga",              { "adf", "adz", "dms", "fdi", "hdf", "hdz", "lha", "cue", "chd", "iso", "m3u", "zip" } },
 	{ "MSX", "Microsoft MSX",                  { "rom", "ri", "mx1", "mx2", "dsk", "cas", "m3u" } },
 	{ "MSX2", "Microsoft MSX2",               { "rom", "ri", "mx2", "dsk", "cas", "m3u" } },
+	{ "ColecoVision", "ColecoVision",          { "col", "rom" } },
 	{ "VB",  "Virtual Boy",                   { "vb", "vboy", "bin", "zip" } },
 	/* not .bin: a disc is listed once, by its .cue */
 	{ "PSX", "PlayStation",                   { "cue", "chd", "pbp", "m3u", "iso" } },
