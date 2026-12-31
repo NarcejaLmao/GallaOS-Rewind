@@ -1057,10 +1057,10 @@ enum { A_NONE, A_LEFT, A_RIGHT, A_OK, A_BACK, A_UP, A_DOWN, A_VOLUP, A_VOLDOWN, 
 
 #define MAXIN 16
 static int in_fd[MAXIN], stick_dir[MAXIN], stick_y[MAXIN];
-/* Navigation repeats only after a deliberate one-second hold. */
+/* Navigation repeats only after a deliberate 0.7-second hold. */
 static int nav_held_action, nav_key_code = -1, nav_key_fd = -1;
 static Uint32 nav_next_repeat;
-#define NAV_HOLD_DELAY 1000
+#define NAV_HOLD_DELAY 700
 #define NAV_REPEAT_MS  120
 
 static void nav_start(int action, int fd, int code)
@@ -1135,7 +1135,7 @@ static int poll_input(void)
 					nav_stop(i, ev.code);
 					continue;
 				}
-				/* Ignore kernel key-repeat events; our own repeat starts after 1s. */
+				/* Ignore kernel key-repeat events; our own repeat starts after 0.7s. */
 				if (ev.value != 1) continue;
 				if (ev.code < BTN_MISC)
 					fprintf(stderr, "xenon-ui: key %d from event%d\n", ev.code, i);
