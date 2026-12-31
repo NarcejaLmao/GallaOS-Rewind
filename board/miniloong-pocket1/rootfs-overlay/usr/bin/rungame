@@ -21,6 +21,7 @@ MasterSystem) sys=MasterSystem core=genesis_plus_gx ;;
 GameGear) sys=GameGear core=genesis_plus_gx ;;
 SG1000) sys=SG1000 core=genesis_plus_gx ;;
 PICO) sys=PICO core=genesis_plus_gx ;;
+C64) sys=C64 core=vice_x64 ;;
 MSX) sys=MSX core=bluemsx ;;
 MSX2) sys=MSX2 core=bluemsx ;;
 VB) sys=VB core=mednafen_vb ;;

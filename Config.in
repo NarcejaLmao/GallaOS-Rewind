@@ -13,3 +13,4 @@ source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-pc
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-genesis-plus-gx/Config.in"
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-picodrive/Config.in"
 source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-bluemsx/Config.in"
+source "$BR2_EXTERNAL_GALLAOS_REWIND_PATH/package/emulators/libretro/libretro-vice/Config.in"
