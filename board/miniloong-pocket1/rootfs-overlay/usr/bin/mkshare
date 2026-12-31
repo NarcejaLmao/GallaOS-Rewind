@@ -21,7 +21,10 @@ die() { say "$*"; exit 1; }
 # Our card is the one whose disk ID matches genimage.cfg. This keeps the internal
 # eMMC and any second card out of reach.
 find_card() {
-	for d in "$DEV"/mmcblk[0-9] "$DEV"/mmcblk[1-9][0-9]; do
+	for d in "$DEV"/mmcblk[0-9]*; do
+        # Ignore partition nodes (mmcblk0p1) and accept any disk number length.
+        case "${d##*/}" in mmcblk*[!0-9]*) continue ;; esac
+        [ -e "$d" ] || continue
 		[ "$(sfdisk --disk-id "$d" 2>/dev/null)" = 0x52455744 ] && { echo "$d"; return 0; }
 	done
 	return 1
