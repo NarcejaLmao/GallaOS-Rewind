@@ -62,6 +62,10 @@ if compgen -G "$OUTPUT/build/util-linux-*/.stamp_built" >/dev/null &&
 	[ ! -e "$OUTPUT/target/usr/sbin/partx" ] && [ ! -e "$OUTPUT/target/usr/bin/partx" ]; then
 	br util-linux-dirclean
 fi
+if compgen -G "$OUTPUT/build/libretro-vice-*/.stamp_built" >/dev/null &&
+	[ ! -e "$OUTPUT/target/usr/lib/libretro/vice_x128_libretro.so" ]; then
+	br libretro-vice-dirclean
+fi
 if compgen -G "$OUTPUT/build/xenon-rewind-*" >/dev/null; then
 	br xenon-rewind-dirclean
 fi

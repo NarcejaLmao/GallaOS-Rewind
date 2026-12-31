@@ -3,7 +3,8 @@ config BR2_PACKAGE_LIBRETRO_VICE
 	depends on BR2_aarch64
 	depends on BR2_INSTALL_LIBSTDCPP
 	help
-	  VICE libretro core (x64) for the Commodore 64. The system ROMs are
-	  built into the core, so no BIOS files are needed.
+	  VICE libretro cores for the Commodore 64 (x64) and Commodore 128
+	  (x128). The system ROMs are built into the cores, so no BIOS
+	  files are needed.
 
 	  https://github.com/libretro/vice-libretro
