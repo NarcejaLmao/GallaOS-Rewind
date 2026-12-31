@@ -98,6 +98,28 @@ static void save_color_scheme(void)
 	fclose(f);
 }
 
+/* 12-hour by default; chosen under Customizability */
+static const char *clock_file = "/userdata/clock-format";
+static int clock_24h;
+
+static const char *clock_format(void) { return clock_24h ? "%H:%M" : "%I:%M %p"; }
+
+static void load_clock_format(void)
+{
+	FILE *f = fopen(clock_file, "r");
+	int value = 0;
+	if (f) { if (fscanf(f, "%d", &value) != 1) value = 0; fclose(f); }
+	clock_24h = value == 1;
+}
+
+static void save_clock_format(void)
+{
+	FILE *f = fopen(clock_file, "w");
+	if (!f) return;
+	fprintf(f, "%d\n", clock_24h);
+	fclose(f);
+}
+
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -373,7 +395,7 @@ static void draw_header(const char *title, int big)
 	time_t now = time(NULL);
 	struct tm lt;
 	localtime_r(&now, &lt);
-	strftime(tm, sizeof(tm), "%I:%M %p", &lt);
+	strftime(tm, sizeof(tm), clock_format(), &lt);
 	text(tm, 1, K_WHITE, MARGIN, 6, T_L, 255);
 	if (big) text(title, 2, K_WHITE, LW / 2, 3, T_C | T_BOLD, 255);
 	else     text(title, 1, K_WHITE, LW / 2, 6, T_C, 255);
@@ -1257,7 +1279,7 @@ static void current_date_label(char *out, size_t size)
 static void current_time_label(char *out, size_t size)
 {
 	time_t now = time(NULL); struct tm local;
-	if (!localtime_r(&now, &local) || !strftime(out, size, "%I:%M %p", &local))
+	if (!localtime_r(&now, &local) || !strftime(out, size, clock_format(), &local))
 		snprintf(out, size, "Unavailable");
 }
 
@@ -1443,11 +1465,14 @@ static void settings_key(int a)
 	}
 	if (group == G_CUSTOM) {
 		int d = a == A_RIGHT || a == A_OK ? 1 : a == A_LEFT ? -1 : 0;
-		int last_row = led_mode == M_RAINBOW ? 2 : 3;
+		int last_row = led_mode == M_RAINBOW ? 3 : 4;   /* clock format is last */
 		if (a == A_UP && set_row > 0) set_row--;
 		if (a == A_DOWN && set_row < last_row) set_row++;
 		if (!d) return;
-		if (set_row == 0) {
+		if (set_row == last_row) {
+			clock_24h = !clock_24h;
+			save_clock_format();
+		} else if (set_row == 0) {
 			color_scheme = (color_scheme + NSCHEME + d) % NSCHEME;
 			apply_color_scheme();
 			bake_bg();
@@ -1602,16 +1627,18 @@ static void draw_page(void)
 		scroll_bar(set_row, 0, 6, 6);
 	} else if (group == G_CUSTOM) {
 		int colored = led_mode != M_RAINBOW;
-		int count = colored ? 4 : 3;
+		int count = colored ? 5 : 4;
 		char pct[8];
 		snprintf(pct, sizeof(pct), "%d%%", led_bright);
 		setting_row(0, count, "Color Scheme", SCHEME_NAME[color_scheme], set_row == 0);
 		setting_row(1, count, "Joystick LED mode", MODE_LABEL[led_mode], set_row == 1);
 		if (colored) setting_row(2, count, "LED Color", LED_COLORS[led_color].name, set_row == 2);
 		setting_row(colored ? 3 : 2, count, "Brightness", pct, set_row == (colored ? 3 : 2));
+		setting_row(count - 1, count, "Clock format", clock_24h ? "24-hour" : "12-hour",
+			    set_row == count - 1);
 		scroll_bar(set_row, 0, count, count);
 		if (!leds_on)
-			text("Joystick LEDs are turned off in General", 1, K_DIM, LW / 2, 130, T_C, 255);
+			text("Joystick LEDs are turned off in General", 1, K_DIM, LW / 2, 52 + count * 22 + 4, T_C, 255);
 	} else
 		draw_info();
 }
@@ -1795,6 +1822,7 @@ int main(void)
 		usleep(100000);
 	}
 	load_color_scheme();
+	load_clock_format();
 	if (ui_init()) { fprintf(stderr, "xenon-ui: %s\n", SDL_GetError()); return 1; }
 	if (tty >= 0) ioctl(tty, KDSETMODE, KD_GRAPHICS);     /* keep console text off our screen */
 	splash_wait(SPLASH_STAMP);
