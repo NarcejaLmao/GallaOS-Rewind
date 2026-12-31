@@ -501,6 +501,7 @@ static const struct { const char *dir, *name, *ext[16]; } SYSTEMS[] = {
 
 static int sys;                                /* the highlighted or open system */
 static int has_games[NSYS];
+static int sys_top;                              /* first visible system in the compact game menu */
 static int sys_sel[NSYS];                      /* each system's place in its list */
 static const char *rom_root = ROM_ROOT, *art_root = ART_ROOT;
 static char rom_dir[PATH_MAX], art_dir[PATH_MAX];
@@ -509,6 +510,7 @@ static int nroms, rom_sel, rom_top;
 static int in_list;                            /* a system's game list is open */
 static int launch;                             /* start the selected game */
 static int launch_failed;
+static void keep_system_visible(void);
 
 static SDL_Surface *art;                       /* full-resolution picture for the game art_for, or NULL */
 static int art_for = -1, art_on;               /* art_on: present() is to lay it over its slot */
@@ -747,13 +749,39 @@ static void scan_systems(void)
 	}
 	sys = was;
 	select_system(has_games[was] || first < 0 ? was : first);
+	sys_top = 0;
+	keep_system_visible();
+}
+
+/* Keep the highlighted system inside the visible part of the game menu. */
+static int systems_visible(void)
+{
+	const int top = 52, pitch = 22, bottom = FOOT_Y - 8;
+	int n = (bottom - top) / pitch;
+	return n > 0 ? n : 1;
+}
+
+static void keep_system_visible(void)
+{
+	int ordinal = 0, selected = -1;
+	for (int s = 0; s < NSYS; s++) {
+		if (!has_games[s]) continue;
+		if (s == sys) selected = ordinal;
+		ordinal++;
+	}
+	if (selected < 0) return;
+	int visible = systems_visible();
+	if (selected < sys_top) sys_top = selected;
+	if (selected >= sys_top + visible) sys_top = selected - visible + 1;
+	int max_top = ordinal > visible ? ordinal - visible : 0;
+	sys_top = clampi(sys_top, 0, max_top);
 }
 
 /* to the next system up or down that has games */
 static void move_system(int by)
 {
 	for (int s = sys + by; s >= 0 && s < NSYS; s += by)
-		if (has_games[s]) { select_system(s); return; }
+		if (has_games[s]) { select_system(s); keep_system_visible(); return; }
 }
 
 static void move_rom(int by, int wrap)
@@ -823,12 +851,15 @@ static void draw_games(void)
 {
 	if (!in_list && !saved_page()) {
 		text("Games", 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
-		int y = 52;                            /* a system shows only if it has games */
-		for (int s = 0; s < NSYS; s++) {
+		int y = 52, ordinal = 0, drawn = 0;
+		int visible = systems_visible();
+		for (int s = 0; s < NSYS && drawn < visible; s++) {
 			if (!has_games[s]) continue;
+			if (ordinal++ < sys_top) continue;
 			pbox(MARGIN, y, LW - 2 * MARGIN, 18, s == sys ? K_RED : K_PANEL, s == sys ? K_WHITE : K_REDM);
 			text(SYSTEMS[s].name, 1, s == sys ? K_WHITE : K_DIM, LW / 2, y + 5, T_C, 255);
 			y += 22;
+			drawn++;
 		}
 		if (y == 52) {
 			text("No games yet", 1, K_DIM, LW / 2, 100, T_C, 255);
