@@ -6,7 +6,8 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 [ -f "$ROOT/board/miniloong-pocket1/rootfs-overlay/usr/sbin/galla-performance" ]
 [ -x "$ROOT/board/miniloong-pocket1/post-build.sh" ]
 grep -q "#define INFO_SHOWN 7" "$ROOT/package/xenon-rewind/src/xenon-ui.c"
-grep -q "const int last_y = FOOT_Y - 8 - row_h" "$ROOT/package/xenon-rewind/src/xenon-ui.c"
+grep -q "const int pitch = 22" "$ROOT/package/xenon-rewind/src/xenon-ui.c"
+grep -q "Keep every settings screen compact and consistent" "$ROOT/package/xenon-rewind/src/xenon-ui.c"
 grep -q 'BR2_ROOTFS_POST_BUILD_SCRIPT=.*post-build.sh' "$ROOT/configs/gallaos_rewind_miniloong_defconfig"
 grep -q 'galla-powerd' "$ROOT/board/miniloong-pocket1/rootfs-overlay/etc/inittab"
 grep -q 'galla-displayd' "$ROOT/board/miniloong-pocket1/rootfs-overlay/etc/inittab"

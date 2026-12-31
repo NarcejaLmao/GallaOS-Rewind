@@ -1412,13 +1412,13 @@ static void settings_key(int a)
 /* a row as in the system list: a name in the middle, or a name and its value */
 static void setting_row(int i, int count, const char *label, const char *value, int selected)
 {
-	/* Spread each screen's rows through the available panel height.  The old
-	 * fixed 22px pitch left a large unused block above the footer on short
-	 * settings pages and showed too few Information rows. */
+	/* Keep every settings screen compact and consistent.  A fixed 22px pitch
+	 * matches the Information page's row density without stretching short
+	 * pages (such as the three-item Settings menu) across the whole screen. */
+	(void)count;
 	const int first_y = 52;
 	const int row_h = 18;
-	const int last_y = FOOT_Y - 8 - row_h;
-	int pitch = count > 1 ? (last_y - first_y) / (count - 1) : 22;
+	const int pitch = 22;
 	int y = first_y + i * pitch;
 	Col c = selected ? K_WHITE : K_DIM;
 	pbox(MARGIN, y, LW - 2 * MARGIN, 18, selected ? K_RED : K_PANEL, selected ? K_WHITE : K_REDM);
