@@ -130,7 +130,7 @@ int main(int argc, char **argv)
 			dump(argv[3], fb, W, H);
 			handle(A_BACK); assert(!in_list && page == E_GAMES);
 			/* Every supported system is discovered by its directory, not a hard-coded index. */
-			static const char *expected[] = { "GB", "GBC", "GBA", "SNES", "MegaDrive", "SegaCD", "MasterSystem", "GameGear", "SG1000", "PICO", "ColecoVision", "NeoGeo", "VB", "PSX" };
+			static const char *expected[] = { "GB", "GBC", "GBA", "SNES", "MegaDrive", "SegaCD", "MasterSystem", "GameGear", "SG1000", "PICO", "ColecoVision", "Arcade", "NeoGeo", "VB", "PSX" };
 			assert(sys == 0 && nroms == 2);
 			for (size_t k = 0; k < sizeof(expected) / sizeof(expected[0]); k++) {
 				int index = -1;
@@ -142,6 +142,8 @@ int main(int argc, char **argv)
 			/* neogeo.zip is the BIOS, so only the game is listed */
 			for (int j = 0; j < NSYS; j++) if (!strcmp(SYSTEMS[j].dir, "NeoGeo")) select_system(j);
 			assert(nroms == 1 && !strcmp(roms[0]->d_name, "mslug.zip"));
+			for (int j = 0; j < NSYS; j++) if (!strcmp(SYSTEMS[j].dir, "Arcade")) select_system(j);
+			assert(nroms == 1 && !strcmp(roms[0]->d_name, "sf2.zip"));
 			select_system(0); assert(nroms == 2 && rom_sel == 1);
 			handle(A_BACK);
 			/* favorites: Y adds, the list opens it, Y again removes it */

@@ -1,0 +1,10 @@
+config BR2_PACKAGE_LIBRETRO_FBNEO
+	bool "libretro-fbneo"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  FinalBurn Neo libretro core for arcade and Neo Geo games.
+
+	  Needs the user's own FBNeo ROM sets and any BIOS sets they use,
+	  such as neogeo.zip. Upstream's license does not allow commercial use.
+
+	  https://github.com/libretro/FBNeo

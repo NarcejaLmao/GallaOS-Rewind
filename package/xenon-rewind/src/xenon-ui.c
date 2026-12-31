@@ -520,6 +520,7 @@ static const struct { const char *dir, *name, *ext[16]; } SYSTEMS[] = {
 	{ "MSX", "Microsoft MSX",                  { "rom", "ri", "mx1", "mx2", "dsk", "cas", "m3u" } },
 	{ "MSX2", "Microsoft MSX2",               { "rom", "ri", "mx2", "dsk", "cas", "m3u" } },
 	{ "ColecoVision", "ColecoVision",          { "col", "rom" } },
+	{ "Arcade", "Arcade",                     { "zip", "7z" } },
 	{ "NeoGeo", "SNK Neo Geo",                { "zip", "7z" } },
 	{ "VB",  "Virtual Boy",                   { "vb", "vboy", "bin", "zip" } },
 	/* not .bin: a disc is listed once, by its .cue */
@@ -729,8 +730,14 @@ static int is_rom(const struct dirent *e)
 {
 	const char *dot = strrchr(e->d_name, '.');
 	if (e->d_name[0] == '.' || !dot) return 0;     /* also skips macOS "._" files */
-	/* the BIOS may sit beside the games, but is not one */
-	if (!strcmp(SYSTEMS[sys].dir, "NeoGeo") && !strcasecmp(e->d_name, "neogeo.zip")) return 0;
+	/* BIOS sets may sit beside the games, but are not games */
+	if (!strcmp(SYSTEMS[sys].dir, "NeoGeo") || !strcmp(SYSTEMS[sys].dir, "Arcade")) {
+		static const char *const bios[] = { "neogeo", "pgm", "skns", "decocass", "isgsm",
+		                                    "midssio", "nmk004", "ym2608", "cchip" };
+		for (size_t i = 0; i < sizeof(bios) / sizeof(*bios); i++)
+			if ((size_t)(dot - e->d_name) == strlen(bios[i]) &&
+			    !strncasecmp(e->d_name, bios[i], strlen(bios[i]))) return 0;
+	}
 	for (int i = 0; i < 16 && SYSTEMS[sys].ext[i]; i++)
 		if (!strcasecmp(dot + 1, SYSTEMS[sys].ext[i])) return 1;
 	return 0;
