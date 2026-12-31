@@ -39,6 +39,7 @@ run_test() {
 }
 
 run_test "mkshare" "./mkshare.sh"
+run_test "mountcard" "./mountcard.sh"
 run_test "volume" "./volume.sh"
 run_test "volumed" "./volumed.sh"
 run_test "bootlog" "./bootlog.sh"

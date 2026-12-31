@@ -1,14 +1,26 @@
 #!/bin/sh
-# Mounts the card's boot partition on /mnt/card (games live there).
-mkdir -p /mnt/card
+# Mounts the GallaOS card's boot partition on /mnt/card (games live there).
+# Do not select the first mmc boot partition: internal eMMC may also contain a
+# matching device tree. Identify the removable card by the same disk ID as mkshare.
+MNT=${MNT:-/mnt/card}
+DEV=${DEV:-/dev}
+CARD_ID=0x52455744
+mkdir -p "$MNT"
 for try in 1 2 3 4 5; do
-	for dev in /dev/mmcblk*p1; do
-		mount -t vfat -o sync "$dev" /mnt/card 2>/dev/null || continue
-		if [ -f /mnt/card/rk3566-miniloong.dtb ]; then
-			mkdir -p /mnt/card/games
-			exit 0
-		fi
-		umount /mnt/card
-	done
-	sleep 1
+    found=0
+    for disk in "$DEV"/mmcblk[0-9]; do
+        [ -b "$disk" ] || [ "${ALLOW_REGULAR_DEVICES:-0}" = 1 ] || continue
+        [ "$(sfdisk --disk-id "$disk" 2>/dev/null)" = "$CARD_ID" ] || continue
+        found=1
+        part=${disk}p1
+        mount -t vfat -o sync "$part" "$MNT" 2>/dev/null || continue
+        if [ -f "$MNT/rk3566-miniloong.dtb" ]; then
+            mkdir -p "$MNT/games"
+            exit 0
+        fi
+        umount "$MNT"
+    done
+    [ "$found" -eq 1 ] || :
+    sleep 1
 done
+exit 1
