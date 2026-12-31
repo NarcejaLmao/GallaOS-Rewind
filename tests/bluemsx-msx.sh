@@ -23,5 +23,8 @@ for extension in rom ri mx1 mx2 dsk cas m3u; do
 done
 grep -q '^MSX) sys=MSX core=bluemsx ;;$' "$RUN"
 grep -q 'Machines Databases' "$RUN"
+grep -q '{ "MSX2"' "$UI"
+grep -q '^MSX2) sys=MSX2 core=bluemsx ;;$' "$RUN"
+grep -q 'bluemsx_msxtype = "MSX2"' "$RUN"
 sh -n "$RUN"
 echo 'blueMSX Microsoft MSX integration: OK'

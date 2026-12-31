@@ -126,7 +126,7 @@ mount -o bind "$MNT/Galla" "$USERDATA" || say "could not mount the settings fold
 mkdir -p "$MNT/BIOS"
 # Keep this list in sync with the system registry in xenon-ui.c. Every
 # supported system gets the same SHARE directory structure on first boot.
-for sys in NES GB GBC GBA SNES MegaDrive Sega32X SegaCD MasterSystem GameGear SG1000 PICO MSX VB PSX; do
+for sys in NES GB GBC GBA SNES MegaDrive Sega32X SegaCD MasterSystem GameGear SG1000 PICO MSX MSX2 VB PSX; do
 	mkdir -p "$MNT/Roms/$sys" "$MNT/Artwork/$sys" "$MNT/Saves/$sys" "$MNT/States/$sys"
 done
 sync

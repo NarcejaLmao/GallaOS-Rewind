@@ -492,7 +492,8 @@ static const struct { const char *dir, *name, *ext[16]; } SYSTEMS[] = {
 	{ "GameGear", "Sega Game Gear",             { "gg" } },
 	{ "SG1000", "Sega SG-1000",                 { "sg" } },
 	{ "PICO", "Sega Pico",                      { "68k", "sgd" } },
-	{ "MSX", "Microsoft MSX / MSX2",           { "rom", "ri", "mx1", "mx2", "dsk", "cas", "m3u" } },
+	{ "MSX", "Microsoft MSX",                  { "rom", "ri", "mx1", "mx2", "dsk", "cas", "m3u" } },
+	{ "MSX2", "Microsoft MSX2",               { "rom", "ri", "mx2", "dsk", "cas", "m3u" } },
 	{ "VB",  "Virtual Boy",                   { "vb", "vboy", "bin", "zip" } },
 	/* not .bin: a disc is listed once, by its .cue */
 	{ "PSX", "PlayStation",                   { "cue", "chd", "pbp", "m3u", "iso" } },

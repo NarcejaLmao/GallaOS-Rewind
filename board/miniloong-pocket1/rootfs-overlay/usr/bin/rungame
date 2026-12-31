@@ -22,6 +22,7 @@ GameGear) sys=GameGear core=genesis_plus_gx ;;
 SG1000) sys=SG1000 core=genesis_plus_gx ;;
 PICO) sys=PICO core=genesis_plus_gx ;;
 MSX) sys=MSX core=bluemsx ;;
+MSX2) sys=MSX2 core=bluemsx ;;
 VB) sys=VB core=mednafen_vb ;;
 PSX) sys=PSX core=pcsx_rearmed ;;
 *)   sys=NES core=mesen ;;
@@ -30,7 +31,7 @@ mkdir -p "$SHARE/Saves/$sys" "$SHARE/States/$sys" "$ud/retroarch/remaps" "$ud/re
 # blueMSX looks for its machine definitions and ROM database under the
 # RetroArch system directory (/mnt/share/BIOS). Seed them from the image when
 # present, without overwriting user-provided updates on the shared partition.
-if [ "$sys" = MSX ]; then
+if [ "$sys" = MSX ] || [ "$sys" = MSX2 ]; then
 	for asset in Machines Databases; do
 		if [ ! -e "$SHARE/BIOS/$asset" ] && [ -d "/usr/share/retroarch/system/$asset" ]; then
 			cp -a "/usr/share/retroarch/system/$asset" "$SHARE/BIOS/$asset"
@@ -53,6 +54,13 @@ fi
 # even where the shared one was saved without them.
 [ "$sys" != PSX ] || cfg=$ud/retroarch/retroarch-psx.cfg
 [ -s "$cfg" ] || cp "$defaults" "$cfg"
+# Games in Roms/MSX2 start on an MSX2. RetroArch reads this folder's own core
+# options from its config directory; an existing file keeps the user's choices.
+if [ "$sys" = MSX2 ]; then
+	opt=$ud/retroarch/config/blueMSX/MSX2.opt
+	mkdir -p "${opt%/*}"
+	[ -s "$opt" ] || echo 'bluemsx_msxtype = "MSX2"' >"$opt"
+fi
 # From the menu the system is not known until a game is picked, so RetroArch adds
 # the game's folder name itself, which gives the same save paths.
 by_content=false
