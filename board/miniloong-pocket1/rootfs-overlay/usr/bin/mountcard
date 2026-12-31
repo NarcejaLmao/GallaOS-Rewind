@@ -8,7 +8,7 @@ CARD_ID=0x52455744
 mkdir -p "$MNT"
 for try in 1 2 3 4 5; do
     found=0
-    for disk in "$DEV"/mmcblk[0-9]; do
+    for disk in "$DEV"/mmcblk[0-9] "$DEV"/mmcblk[1-9][0-9]; do
         [ -b "$disk" ] || [ "${ALLOW_REGULAR_DEVICES:-0}" = 1 ] || continue
         [ "$(sfdisk --disk-id "$disk" 2>/dev/null)" = "$CARD_ID" ] || continue
         found=1
