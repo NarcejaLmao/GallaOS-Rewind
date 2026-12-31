@@ -872,18 +872,16 @@ static void draw_preview(void)
 	text(SYSTEMS[sys_of(rom_sel)].dir, 1, K_DIM, px + PANEL_W / 2, ty + 3, T_C, 255);
 }
 
-/* The bar in the right margin of every menu. A list too long for the screen
- * shows which part is in view; a shorter one shows where the highlight is. */
-static void scroll_bar(int sel, int top, int shown, int total)
+/* A bar in the right margin showing which part of a list is in view. It is
+ * only drawn when the list is too long for the screen. */
+static void scroll_bar(int top, int shown, int total)
 {
 	const int y = 52, h = FOOT_Y - 52 - 8;
-	if (total <= shown) { top = sel; shown = 1; }
-	if (total < 1) total = 1;                     /* an empty list: a full bar */
+	if (total <= shown) return;
 	int th = h * shown / total;
 	if (th < 6) th = 6;                           /* still visible on long lists */
-	int ty = total > shown ? (h - th) * top / (total - shown) : 0;
 	rect(LW - 5, y, 2, h, K_REDM);
-	rect(LW - 5, y + ty, 2, th, K_WHITE);
+	rect(LW - 5, y + (h - th) * top / (total - shown), 2, th, K_WHITE);
 }
 
 static void draw_games(void)
@@ -900,13 +898,12 @@ static void draw_games(void)
 			y += 22;
 			drawn++;
 		}
-		int at = 0, count = 0;
+		int count = 0;
 		for (int s = 0; s < NSYS; s++) {
 			if (!has_games[s]) continue;
-			if (s == sys) at = count;
 			count++;
 		}
-		scroll_bar(at, sys_top, visible, count);
+		scroll_bar(sys_top, visible, count);
 		if (y == 52) {
 			text("No games yet", 1, K_DIM, LW / 2, 100, T_C, 255);
 			text("Put roms in the SHARE:/Roms folders", 1, K_DIM, LW / 2, 118, T_C, 255);
@@ -917,7 +914,7 @@ static void draw_games(void)
 	if (rom_sel >= rom_top + ROWS) rom_top = rom_sel - ROWS + 1;
 	for (int i = rom_top; i < nroms && i < rom_top + ROWS; i++)
 		draw_row(i, LIST_TOP + (i - rom_top) * ROW_H, PANEL_X - MARGIN - 8, i == rom_sel);
-	scroll_bar(rom_sel, rom_top, ROWS, nroms);
+	scroll_bar(rom_top, ROWS, nroms);
 	if (nroms) draw_preview();
 	else if (page == E_FAVS) {
 		text("No favorites yet", 1, K_DIM, LW / 2, 100, T_C, 255);
@@ -933,7 +930,6 @@ static void draw_apps(void)
 	text(MAIN_LABEL[E_APPS], 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
 	pbox(MARGIN, 52, LW - 2 * MARGIN, 18, K_RED, K_WHITE);
 	text("RetroArch", 1, K_WHITE, LW / 2, 57, T_C, 255);
-	scroll_bar(0, 0, 1, 1);
 	if (launch_failed)
 		text("Could not start RetroArch", 1, K_REDL, LW / 2, FOOT_Y - 17, T_C, 255);
 }
@@ -984,7 +980,6 @@ static void draw_frame(float dt, float t, Uint32 now)
 		else draw_footer(set, 2);
 	} else {
 		draw_main(dt, now);
-		scroll_bar(sel >= COLS, 0, 2, 2);
 		draw_footer(h, 1);
 	}
 	if (confirm >= 0) draw_confirm();
@@ -1592,7 +1587,7 @@ static void draw_info(void)
 		int row = info_top + i;
 		setting_row(i, shown, INFO_LABEL[row], info_value(row), row == info_sel);
 	}
-	scroll_bar(info_sel, info_top, INFO_SHOWN, NINFO);
+	scroll_bar(info_top, INFO_SHOWN, NINFO);
 }
 
 static void draw_page(void)
@@ -1604,7 +1599,6 @@ static void draw_page(void)
 	text(title, 2, K_WHITE, LW / 2, 26, T_C | T_BOLD, 255);
 	if (group < 0) {
 		for (int i = 0; i < NGROUP; i++) setting_row(i, NGROUP, GROUP_LABEL[i], NULL, i == group_sel);
-		scroll_bar(group_sel, 0, NGROUP, NGROUP);
 	} else if (tz_open) {
 		int shown = tz_count - tz_top;
 		if (shown > INFO_SHOWN) shown = INFO_SHOWN;
@@ -1613,7 +1607,7 @@ static void draw_page(void)
 			setting_row(i, shown, tz_label(tz_list[row]), strcmp(tz_list[row], tz_name) ? "" : "Current",
 				    row == tz_sel);
 		}
-		scroll_bar(tz_sel, tz_top, INFO_SHOWN, tz_count);
+		scroll_bar(tz_top, INFO_SHOWN, tz_count);
 	} else if (group == G_GENERAL) {
 		char date_label[32], time_label[24];
 		current_date_label(date_label, sizeof(date_label));
@@ -1624,7 +1618,6 @@ static void draw_page(void)
 		setting_row(3, 6, "Auto suspend", timeout_labels[timeout_index(suspend_timeout)], set_row == 3);
 		setting_row(4, 6, "Date", date_label, set_row == 4);
 		setting_row(5, 6, "Time", time_label, set_row == 5);
-		scroll_bar(set_row, 0, 6, 6);
 	} else if (group == G_CUSTOM) {
 		int colored = led_mode != M_RAINBOW;
 		int count = colored ? 5 : 4;
@@ -1636,7 +1629,6 @@ static void draw_page(void)
 		setting_row(colored ? 3 : 2, count, "Brightness", pct, set_row == (colored ? 3 : 2));
 		setting_row(count - 1, count, "Clock format", clock_24h ? "24-hour" : "12-hour",
 			    set_row == count - 1);
-		scroll_bar(set_row, 0, count, count);
 		if (!leds_on)
 			text("Joystick LEDs are turned off in General", 1, K_DIM, LW / 2, 52 + count * 22 + 4, T_C, 255);
 	} else
